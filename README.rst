@@ -3517,6 +3517,11 @@ completion
 Changelog
 ---------
 
+**2026-11-30**
+
+* Use a file lock when creating <wheelhouse>/simple/.
+
+
 **2026-11-25 b**
 
 * Fixed uploads to pypi.org.
