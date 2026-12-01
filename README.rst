@@ -59,6 +59,86 @@ Aptest can be run in various ways:
     pipx run artifex_aptest@git+ssh://git@github.com/ArtifexSoftware/aptest.git ...
 
 
+Why Aptest was written
+----------------------
+
+Testing multiple packages together
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Artifex releases several different Python packages simultaneously,
+currently ``pymupdf``, ``pymupdf-lite`` and ``pymupdf-office``,
+and in the near future ``pymupdf-chart``.
+
+So we need to build and test these multiple packages together,
+but Python tooling does not easily support this,
+for example ``cibuildwheel`` has no concept of building/testing multiple packages together.
+
+* So Aptest automates build/test of multiple packages,
+  ensuring that the intended builds are tested together.
+* This happens regardless of the version numbers and requirement specifications of local builds.
+* For example Aptest prevents ``pip install`` from overwriting a local build with a wheel from pypi.org.
+* And this also works when using ``cibuildwheel`` to build/test.
+
+
+Testing on remote systems
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+We need to test local changes on different OS's and systems.
+
+* Aptest makes it trivial to build/test local code on remote machines,
+  simply by specifying the name of the remote machine with `-r`_.
+
+This is much more convenient than using Github runners,
+because Github builds do not preserve state:
+
+* So each invocation is always a clean build.
+* And any generated files from tests are lost.
+
+
+Testing on Github runners
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Some systems are only available as Github runners.
+
+* So Aptest automates running tests on Github, simply by specifying `-r @github`_.
+
+
+Testing code from different places
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When developing,
+it can be useful to test code from a particular git branch/tag/sha of a project,
+for example the branch used by a PR.
+
+But with multiple projects,
+manually setting local checkouts to specific branches, tags or sha's,
+is tedious and error-prone.
+
+And if local checkouts have unrelated changes,
+they need to be manually preserved with ``git stash`` or similar, which again is error-prone.
+
+* So Aptest allows specification of project code by specifying a particular branch, tag or sha
+  in the project's default git repository,
+  or in a different local/remote repository.
+
+* See `-i`_ with ``git:...``.
+
+
+Testing with existing wheels
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If one is working on a particular package such as ``pymupdf-office``, it can be useful
+to test with pre-existing wheels for other packages such as ``pymupdf``.
+
+* This avoids a potentially slow build of these other packages.
+* And avoids potential confusion if local checkouts have unrelated changes.
+
+* So Aptest allows specification of a project as a ``pip install``-style specification,
+  identifying a release on pypi.org or as a pre-existing local/remote wheel.
+  
+* See `-i`_ with ``pip:...``.
+
+
 Python virtual environments
 ---------------------------
 If one is already in a venv:
@@ -285,6 +365,7 @@ and uploading to https://pypi.org (also see `Release procedure`_)::
     aptest/aptest.py --release-8
     aptest/aptest.py --release-9
     aptest/aptest.py --release-10
+    aptest/aptest.py --release-11
 
 (See `Release procedure`_ for details.)
 
@@ -354,10 +435,12 @@ This allows one to have multiple wheel versions in the same place:
 * ``touch wheels-test/_aptest_wheelhouse_preserve``
 
 Build wheels on Github,
-forcing version ``1.28.0a1`` for packages starting with ``pymupdf`` by setting ``PIPCL_CHANGE_VERSIONS``.
+forcing version ``1.28.0a1`` for packages starting with ``pymupdf`` and packages called ``pdf4llm``,
+by setting ``PIPCL_CHANGE_VERSIONS``.
+
 This will default to creating wheels for ``windows-x64``, ``linux-x64`` and ``macos-arm64``:
 
-* ``aptest/aptest.py --wheelhouse wheels-test -m=git: -p=git: --layout=git: --4llm=git: -r @github cibw -e 'PIPCL_CHANGE_VERSIONS=^pymupdf.* 1.28.0a1'``
+* ``aptest/aptest.py --wheelhouse wheels-test -m=git: -p=git: --layout=git: --4llm=git: -r @github cibw -e 'PIPCL_CHANGE_VERSIONS=^pymupdf.* 1.28.0a1,^pdf4llm$ 1.28.0a1'``
 
 Upload wheels and pypi database to web server:
 
@@ -475,6 +558,8 @@ Instructions for releasing wheels for:
 
     ``aptest/aptest.py --release-10``
 
+    ``aptest/aptest.py --release-11``
+
   * These commands use `--check-unchanged`_ and `--check-pulled`_ internally.
   
     So if the release is using local checkouts, we will fail if:
@@ -517,7 +602,10 @@ Instructions for releasing wheels for:
 
 * Make the release by uploading all wheels and sdists to https://pypi.org/:
 
-  ``aptest/aptest.py upload``
+  ``aptest/aptest.py upload2``
+  
+  (Using `upload2`_ instead of `upload`_ was first done for the 2.2 release on
+  2026-11-25, and ensures that wheels have provenance.)
 
 * Update central repositories:
 
@@ -1432,6 +1520,8 @@ upload
     * If `--wheelhouse-release`_ is not specified,
       we use the default wheelhouse
       (which may have been overridden with `--wheelhouse`_).
+    
+    * Prefer `upload2`_, which uploads with provenance.
 
 
 upload-test
@@ -1441,7 +1531,6 @@ upload-test
 
 upload2
 .......
-    Experimental.
     
     Uploads to https://pypi.org with provenance.
     
@@ -2030,6 +2119,14 @@ Options
 .................................
 
     Require that all wheels have identical versions, in `build`_ and `cibw`_.
+
+
+.. _--check-glob-num:
+
+--check-glob-num <glob> <number>
+................................
+    Checks that the number of files matching ``<glob>`` is ``<number>``.
+    Ignored if ``<number>`` is empty string.
 
 
 .. _--check-pulled:
@@ -2904,6 +3001,16 @@ Also see:
     Also see `Release procedure`_.
 
 
+--release-11
+............
+    Build release ``pymupdf`` wheel for ``windows-arm64``.
+    
+    This does not currently build ``pymupdf-office``, because
+    smartoffice/marina does not build with Github windows-arm64 VS 2026.
+    
+    Also see `Release procedure`_.
+
+
 .. _--remote-do:
 
 --remote-do (bool)
@@ -3516,6 +3623,17 @@ completion
 
 Changelog
 ---------
+
+**2026-12-08**
+
+* Added new README section `Why Aptest was written`_.
+* On windows-arm64, test ``pymupdf`` instead of just ``pymupdf-lite``.
+* Warn if `test`_ is specified before `build`_.
+* `--check-glob-num`_ - new, checks number of files matching a glob pattern.
+* `--release-11`_ - new, for ``pymupdf-windows-arm64``.
+* `Release procedure`_ - update to use `upload2`_.
+* `upload2`_ - check number of wheels and sdists matches hard-coded expectations.
+
 
 **2026-11-30**
 
