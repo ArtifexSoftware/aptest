@@ -285,6 +285,7 @@ and uploading to https://pypi.org (also see `Release procedure`_)::
     aptest/aptest.py --release-8
     aptest/aptest.py --release-9
     aptest/aptest.py --release-10
+    aptest/aptest.py --release-11
 
 (See `Release procedure`_ for details.)
 
@@ -354,10 +355,12 @@ This allows one to have multiple wheel versions in the same place:
 * ``touch wheels-test/_aptest_wheelhouse_preserve``
 
 Build wheels on Github,
-forcing version ``1.28.0a1`` for packages starting with ``pymupdf`` by setting ``PIPCL_CHANGE_VERSIONS``.
+forcing version ``1.28.0a1`` for packages starting with ``pymupdf`` and packages called ``pdf4llm``,
+by setting ``PIPCL_CHANGE_VERSIONS``.
+
 This will default to creating wheels for ``windows-x64``, ``linux-x64`` and ``macos-arm64``:
 
-* ``aptest/aptest.py --wheelhouse wheels-test -m=git: -p=git: --layout=git: --4llm=git: -r @github cibw -e 'PIPCL_CHANGE_VERSIONS=^pymupdf.* 1.28.0a1'``
+* ``aptest/aptest.py --wheelhouse wheels-test -m=git: -p=git: --layout=git: --4llm=git: -r @github cibw -e 'PIPCL_CHANGE_VERSIONS=^pymupdf.* 1.28.0a1,^pdf4llm$ 1.28.0a1'``
 
 Upload wheels and pypi database to web server:
 
@@ -474,6 +477,8 @@ Instructions for releasing wheels for:
     ``aptest/aptest.py --release-9``
 
     ``aptest/aptest.py --release-10``
+
+    ``aptest/aptest.py --release-11``
 
   * These commands use `--check-unchanged`_ and `--check-pulled`_ internally.
   
@@ -2032,6 +2037,14 @@ Options
     Require that all wheels have identical versions, in `build`_ and `cibw`_.
 
 
+.. _--check-glob-num:
+
+--check-glob-num <glob> <number>
+................................
+    Checks that the number of files matching ``<glob>`` is ``<number>``.
+    Ignored if ``<number>`` is empty string.
+
+
 .. _--check-pulled:
 
 --check-pulled (bool)
@@ -2900,6 +2913,16 @@ Also see:
 --release-10
 ............
     Build release ``pymupdf_lite`` wheel for ``linux-arm64``.
+    
+    Also see `Release procedure`_.
+
+
+--release-11
+............
+    Build release ``pymupdf`` wheel for ``windows-arm64``.
+    
+    This does not currently build ``pymupdf-office``, because
+    smartoffice/marina does not build with Github windows-arm64 VS 2026.
     
     Also see `Release procedure`_.
 
