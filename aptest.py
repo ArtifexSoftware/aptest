@@ -1327,6 +1327,12 @@ def get_args(state, argv):
                     # pymupdf_lite: linux-arm
                     new_args += f' --bt {b_mupdf}pymupdf_lite --remote-github-runners linux-arm'
                 
+                elif arg == '--release-11':
+                    # pymupdf: windows-arm64. We omit pymupdf-office because
+                    # smartoffice does not currently build on Gihub's
+                    # windows-arm runners, due to them only having VS 2026.
+                    new_args += f' --bt {b_mupdf}pymupdf,pymupdf_layout,pymupdf4llm,pdf4llm sdist --remote-github-runners windows-arm64'
+                
                 else:
                     Assert(0, f'Unrecognised {arg=}.')
                 
