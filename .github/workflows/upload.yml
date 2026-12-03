@@ -14,6 +14,10 @@ on:
         default:
       modify:
         type: string
+      upload2_expect_num_whl:
+        type: string
+      upload2_expect_num_sdist:
+        type: string
 
 jobs:
 
@@ -78,6 +82,8 @@ jobs:
         ls -l dist/
         echo inputs.doit=${{inputs.doit}}
         echo inputs.doit=${{inputs.pypi_prefix}}
+        aptest/aptest.py --check-glob-num 'dist/*.whl' '${{inputs.upload2_expect_num_whl}}'
+        aptest/aptest.py --check-glob-num 'dist/*.tar.gz' '${{inputs.upload2_expect_num_sdist}}'
 
     - name: pypi-publish
       if:
