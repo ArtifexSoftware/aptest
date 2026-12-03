@@ -3981,6 +3981,10 @@ def main(state, argv):
     if state.run_commands and 'run' not in state.commands:
         pipcl.log(f'## Warning, --run was specified but no `run` command.')
     
+    if 'build' in state.commands and 'test' in state.commands:
+        if state.commands.index('test') < state.commands.index('build'):
+            pipcl.log(f'## Warning, command `test` is specified before command `build` so will not test the latest build.')
+    
     # Clone/update/build swig if specified.
     with pipcl.LogPrefix('--set-swig: '):
         swig_binary = pipcl.swig_get(state.swig, state.swig_quick)
