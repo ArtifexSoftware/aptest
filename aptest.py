@@ -777,6 +777,7 @@ def make_state():
     state.atexit_speak = None
     state.build_type = None
     state.build_pip_no_clean = False
+    state.check_glob_nums = list()
     state.check_pulled = False
     state.check_pushed = False
     state.check_unchanged = False
@@ -1047,6 +1048,12 @@ def get_args(state, argv):
                 build_type = next(args)
                 Assert(build_type in ('release', 'debug', 'memento'), f'Unrecognised {build_type=} should be one of: release debug memento')
                 state.build_type = build_type.as_text()
+            
+            elif arg == '--check-glob-num':
+                glob_ = next(args).as_text()
+                n_ = next(args)
+                if n_ != '':
+                    state.check_glob_nums.append( (glob_, n_.as_int()) )
             
             elif arg == '--check-pushed':
                 state.check_pushed = args.get_bool()
@@ -4039,6 +4046,13 @@ def main(state, argv):
         Assert(package in state.packages, f'Cannot build because location is not specified: {package=}')
     for package in state.packages_test:
         Assert(package in state.packages, f'Cannot test because location is not specified: {package=}')
+    
+    for (glob_, n_) in state.check_glob_nums:
+        items = glob.glob(glob_)
+        text = f'Expected number of matches for {glob_!r} to be {n_}, but actual number is {len(items)}:\n'
+        for item in items:
+            text += f'    {item}\n'
+        Assert(len(items) == n_, text)
 
     try:    # pylint: disable=too-many-nested-blocks.
         # Handle commands.
@@ -4203,6 +4217,9 @@ def main(state, argv):
                     inputs['workflow_ids'] = workflow_ids
                     inputs['doit'] = '1' if state.upload2_doit else '0'
                     inputs['modify'] = state.upload2_modify
+                    if not state.upload2_modify:
+                        inputs['expect_num_whl'] = 23
+                        inputs['expect_num_tgz'] = 3
                     if command == 'upload2-test':
                         inputs['pypi_prefix'] = 'test.'
                     else:
