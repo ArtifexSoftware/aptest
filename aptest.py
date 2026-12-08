@@ -4023,6 +4023,7 @@ def main(state, argv):
             and 'pymupdf_mid' not in state.packages
             and 'pymupdf_lite' not in state.packages
             and 'run' not in state.commands
+            and 'populate' not in state.commands
             ):
         Assert(0, f'If `mupdf` is specified then pymupdf, pymupdf_mid or pymupdf_lite should also be specified.')
     
