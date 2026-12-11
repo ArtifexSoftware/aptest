@@ -170,7 +170,7 @@ def git_push(path, repository, remote_branch, state, *, tmpcommit=True, doit=Tru
         else:
             env_extra = state.env_extra
         pipcl.run(
-                f'cd {path} && git push -fv {repository or "origin"} HEAD:{remote_branch}',
+                f'cd {path} && git push -fv {repository or "origin"} HEAD:refs/heads/{remote_branch}',
                 prefix='git push: ',
                 env_extra=env_extra,
                 )
