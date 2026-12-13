@@ -1,6 +1,8 @@
 import pipcl
 
 
+g_version = '133'
+
 def build():
     
     sha, comment, diff, branch = pipcl.git_info('.')
@@ -15,6 +17,7 @@ def build():
             ('github.py', 'artifex_aptest/'),
             ('graph.py', 'artifex_aptest/'),
             ('simple_repository.py', 'artifex_aptest/'),
+            (f'version = {g_version!r}\n'.encode(), 'artifex_aptest/version.py'),
             (gitinfo.encode('utf8'), 'artifex_aptest/gitinfo.py'),
             ]
 
@@ -28,7 +31,7 @@ def sdist():
 
 p = pipcl.Package(
         'artifex_aptest',
-        version = str(1),
+        version = g_version,
         pure = True,
         description='README.rst',
         summary='Artifex package testing',
