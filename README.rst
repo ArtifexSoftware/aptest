@@ -139,6 +139,60 @@ to test with pre-existing wheels for other packages such as ``pymupdf``.
 * See `-i`_ with ``pip:...``.
 
 
+Motivations for release procedure
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The `Release procedure`_ requires separate invocations of several local Aptest commands,
+with args `--release-1`_, `--release-2`_ ... `--release-11`_, 
+followed by a final invocation with `upload2`_.
+
+This is clumsy, but there are reasons why it is done like this.
+
+We build/test several packages (ignoring the trivial ``pymupdf-layout`` and ``pymupdf4llm``):
+
+* pymupdf
+* pymupdf-lite
+* pymupdf-office
+
+The build/test for ``pymupdf`` and ``pymupdf-office`` is fairly limited in scope,
+as it is for only windows-x64, linux-x64/arm64 and macos-arm64,
+and the standard Python versions.
+
+However ``pymupdf-lite`` is much more varied, requiring these Github runners:
+
+* linux-arm64
+* linux-musl-x64
+* linux-x64
+* linux-x64 (with pyodide)
+* macos-arm64
+* macos-x64
+* windows-arm64
+* windows-x32
+* windows-x64
+
+It is also built for free-thread python 3.14t and 3.15t on linux-x64.
+
+There are two fundamental issues:
+
+1. Build/test on Github occasionally fails due to random network errors.
+   This seems to be more common with macos runners.
+2. It is desirable to make release wheels available for manual testing,
+   before uploading to pypi.org.
+
+For 1, it's useful to be able to rerun just a small part of the release,
+to avoid long delays, hence the multiple `--release-*`_ options.
+
+And for 2:
+
+* Aptest automatically downloads wheels from Github `--release-*`_ runs to a local wheelhouse.
+* These wheels can be tested directly on the local machine.
+* They can also be copied to a webserver as a pypi-style repository with `draft`_ command,
+  and tested by anyone with ``pip install --extra-index-url ...``.
+
+The same wheels remain on Github,
+and can be uploaded from Github to pypi with the `upload2`_ command.
+
+
 Python virtual environments
 ---------------------------
 If one is already in a venv:
@@ -465,6 +519,7 @@ Release procedure
 Also see:
 
     * `--release-*`_.
+    * `Motivations for release procedure`_.
 
 Instructions for releasing wheels for:
 
@@ -1100,12 +1155,15 @@ By default Aptest itself will use pipcl from pypi.org,
 regardless of any ``--pipcl`` option,
 because it installs+imports pipcl before looking at args.
 
-Environment variable ``APTEST_PIPCL`` can be used to force Aptest to use a
-local pipcl checkout directory, for example:
+To force the use of a local pipcl checkout:
 
-* ``APTEST_PIPCL=./pipcl aptest/aptest.py ...``
+* Run Aptest without being in a venv.
+* Set Environment variable ``APTEST_PIPCL`` to the local pipcl checkout directory,
+  for example::
 
-Note that this is very unlikely to be required.
+      APTEST_PIPCL=./pipcl aptest/aptest.py ...
+
+This is probably only useful when developing Aptest and/or Pipcl.
 
 
 Building pymupdf_office libraries for .net
@@ -1336,7 +1394,7 @@ cibw
 docs
 ....
     Convert `<README.rst>`__ into `<README.rst.html>`__.
-    
+
     Currently uses `docutils <https://pypi.org/project/docutils/>`__.
 
 
@@ -1404,6 +1462,11 @@ gnn-show
 gnn-train
 .........
     Trains ``pymupdf_layout``. Not tested.
+
+
+help
+....
+    Builds `<README.rst.html>`__ documention and opens in web browser.
 
 
 populate
@@ -3104,10 +3167,13 @@ Also see:
 --remote-github-workflow-identity <name>
 ........................................
     Adds mapping from ``<name>`` to id of Github workflow created by `-r @github`_,
-    to ``<wheelhouse>/remote_github_workflow_identities.json``.
+    to file ``<wheelhouse>/remote_github_workflow_identities.json``.
+    
+    Used by `--release-*`_ to remember workflow ids, so they can be used by `upload2`_.
     
     Also see:
     
+    * `--release-*`_.
     * `upload2`_.
     * `upload2-test`_.
 
@@ -3623,6 +3689,14 @@ completion
 
 Changelog
 ---------
+
+* Added `Motivations for release procedure`_.
+* Show Aptest version on startup.
+* `-r @github`_ - allow push to Github even if checkout has detached head.
+  (For example allows use with ``git bisect``.)
+* ``.github/workflows/test_pyodide.yml`` - experimental workflow to test Pymupdf on Pyodide.
+* `help`_ - new, builds `<README.rst.html>`__ and opens in web browser.
+
 
 **2026-12-08**
 
