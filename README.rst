@@ -3690,6 +3690,8 @@ completion
 Changelog
 ---------
 
+**2026-12-14**
+
 * Added `Motivations for release procedure`_.
 * Show Aptest version on startup.
 * `-r @github`_ - allow push to Github even if checkout has detached head.
