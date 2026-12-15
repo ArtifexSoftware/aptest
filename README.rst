@@ -546,6 +546,51 @@ Instructions for releasing wheels for:
   * ``pymupdf`` has a test that checks version numbers in ``changes.txt`` etc are
     consistent with ``setup.py``.
 
+* If the mupdf version has been changed, check for issues that are fixed by the new mupdf.
+    
+  Look for ``pymupdf`` tests whose expectations change for the new mupdf version.
+  This is typically done with test code that looks at ``pymupdf.mupdf_version_tuple``.
+
+  So for example if the mupdf version has changed from ``1.28.6`` to ``1.28.7``,
+  one can look for effected tests by searching for ``(1, 28, 6)``, ``(1, 28, 7)`` or ``(1, 28, 8)``.
+
+  On 2026-12-15 with pymupdf git sha ``356f96046a79c1``::
+
+    > cd PyMuPDF
+    > git grep -n '[(]1, 28, [6,7,8][)]' tests
+    tests/test_rewrite_images.py:88:    if pymupdf.mupdf_version_tuple >= (1, 28, 7):
+    tests/test_story.py:323:        if pymupdf.mupdf_version_tuple >= (1, 28, 7):
+    tests/test_textextract.py:1078:    if pymupdf.mupdf_version_tuple >= (1, 28, 8):
+    >
+
+  * ``tests/test_rewrite_images.py:88`` is ``test_5164()``::
+
+      if pymupdf.mupdf_version_tuple >= (1, 28, 7):
+          assert not num_errors
+      else:
+          assert num_errors == 5
+
+    So issue ``#5164`` will be fixed, and needs to be marked as such in ``changes.txt``.
+
+  * ``tests/test_story.py:323`` is ``test_5110()``::
+
+      if pymupdf.mupdf_version_tuple >= (1, 28, 7):
+          assert num_drawings == 0
+      else:
+          # 2026-09-11: Expect error.
+          assert num_drawings == 1
+
+    So issue ``#5110`` will be fixed, and needs to be marked as such in ``changes.txt``.
+
+  * ``tests/test_textextract.py:1078:`` is ``test_5218``::
+
+        if pymupdf.mupdf_version_tuple >= (1, 28, 8):
+            assert not num_errors
+        else:
+            assert num_errors
+
+    This fix is for ``mupdf>=1.28.8``, so is not effected by the change to ``mupdf-1.28.7``.
+      
 * Ensure that ``pymupdf``'s Github issues and ``changes.txt`` are synchronised.
 
   * Go to https://github.com/pymupdf/PyMuPDF/issues.
@@ -1466,7 +1511,7 @@ gnn-train
 
 help
 ....
-    Builds `<README.rst.html>`__ documention and opens in web browser.
+    Builds `<README.rst.html>`__ documentation and opens in web browser.
 
 
 populate
@@ -3689,6 +3734,13 @@ completion
 
 Changelog
 ---------
+
+**2026-12-15**
+
+* In `Release procedure`_, added section about finding issues/tests that are fixed by a new mupdf version.
+* Aptest's own tests now default to not running the very slow tests.
+  These tests can be enabled with ``--test-quick=0``.
+
 
 **2026-12-14**
 
