@@ -4171,7 +4171,7 @@ def main(state, argv):
                         pipcl.run(['cygstart', 'path'])
                     elif pipcl.windows():
                         # Package `click` does `explorer /select <path>` but this doesn't seem to work.
-                        pipcl.run(['explorer', path2.replace('/', os.sep)])
+                        pipcl.run(['explorer', path.replace('/', os.sep)])
                     else:
                         pipcl.run(['xdg-open', path])
                 
