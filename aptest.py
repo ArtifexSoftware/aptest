@@ -880,7 +880,7 @@ def make_state():
     state.test_gnn_limit = 0
     state.test_gnn_out = None
     state.test_gnn_push = 0
-    state.test_quick = False
+    state.test_quick = None
     state.ticker = 0
     state.upload2_doit = False
     state.upload2_modify = ''
@@ -2243,12 +2243,13 @@ def _modify_build_env(state, package, cibw=False):
 
 
 def  _modify_test_env(state, package, cibw=False):  # pylint: disable=unused-argument
-    if state.test_quick:
+    if state.test_quick is not None:
+        value = '1' if state.test_quick else '0'
         if package in ('pymupdf', 'pymupdf_lite'):
-            state.env_extra['PYMUPDF_TEST_QUICK'] = '1'
+            state.env_extra['PYMUPDF_TEST_QUICK'] = value
         if package == 'aptest':
-            state.env_extra['APTEST_TEST_QUICK'] = '1'
-
+            state.env_extra['APTEST_TEST_QUICK'] = value
+            
 
 def _4llm_new_layout(directory):
     '''
