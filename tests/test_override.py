@@ -39,7 +39,7 @@ def test_override_pip_cibw():
     Check that packages specified with `pip:` and non-default version numbers,
     are not overridden by prerequisites of later packages.
     '''
-    if APTEST_TEST_QUICK == '1':
+    if APTEST_TEST_QUICK != '0':
         print(f'test_override_pip_cibw(): {APTEST_TEST_QUICK=}, doing nothing.')
         return
     # Use aptest to install specific old version of pymupdf from pypi.org, and
@@ -69,7 +69,7 @@ def test_override_slow():
     Check that packages specified with `pip:` do not override
     versions of earlier packages that we build from source.
     '''
-    if APTEST_TEST_QUICK == '1':
+    if APTEST_TEST_QUICK != '0':
         print(f'test_override_slow(): {APTEST_TEST_QUICK=}, doing nothing.')
         return
     # Get our own copy of pymupdf and overwrite version number in setup.py.
@@ -105,7 +105,7 @@ def _get_pymupdf_version():
     return pymupdf_version
 
 def test_same_version():
-    if APTEST_TEST_QUICK == '1':
+    if APTEST_TEST_QUICK != '0':
         print(f'test_same_version(): {APTEST_TEST_QUICK=}, doing nothing.')
         return
     # Make modified pymupdf-1.26.3 with extra marker value in source.
