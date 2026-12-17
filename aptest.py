@@ -17,6 +17,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import textwrap
 import time
@@ -3613,7 +3614,10 @@ def do_test_single(state, package, failed_packages):
                     command = f'gdb -ex "set print inferior-events off" {state.pytest_wrap_gdb_args or ""} --args {command}'
                 elif state.pytest_wrap == 'valgrind':
                     state.env_extra['PYMUPDF_RUNNING_ON_VALGRIND'] = '1'
-                    state.env_extra['PYTHONMALLOC'] = 'malloc'
+                    # Free-thread python fails if PYTHONMALLOC=malloc.
+                    # https://www.greptile.com/grepository/codspeedhq/codspeed/docs/valgrind-measurement
+                    if not _free_threads():
+                        state.env_extra['PYTHONMALLOC'] = 'malloc'
                     command = (
                             f' valgrind'
                             f' --suppressions={g_root_abs}/valgrind.supp'
@@ -3626,7 +3630,8 @@ def do_test_single(state, package, failed_packages):
                             )
                 elif state.pytest_wrap == 'helgrind':
                     state.env_extra['PYMUPDF_RUNNING_ON_VALGRIND'] = '1'
-                    state.env_extra['PYTHONMALLOC'] = 'malloc'
+                    if not _free_threads():
+                        state.env_extra['PYTHONMALLOC'] = 'malloc'
                     command = (
                             f' valgrind'
                             f' --tool=helgrind'
@@ -3811,6 +3816,12 @@ def _docutils(path):
     pipcl.log(f'Have created: {path_out}')
     return path_out
 
+
+def _free_threads():
+    return (
+            sysconfig.get_config_var('Py_GIL_DISABLED') == 1
+            and not sys._is_gil_enabled()   # pylint: disable=protected-access
+            )
 
 def docs_make():
     return _docutils(f'{g_root}/README.rst')
