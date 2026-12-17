@@ -14,9 +14,9 @@ on:
         default:
       modify:
         type: string
-      upload2_expect_num_whl:
+      expect_num_whl:
         type: string
-      upload2_expect_num_sdist:
+      expect_num_tgz:
         type: string
 
 jobs:
@@ -62,10 +62,16 @@ jobs:
     - get
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       id-token: write  # IMPORTANT: mandatory for trusted publishing
     
     steps:
-    
+
+    - uses: actions/checkout@v4
+      with:
+        path: aptest
+        persist-credentials: false
+
     - name: down
       uses: actions/download-artifact@v6
       with:
@@ -82,8 +88,8 @@ jobs:
         ls -l dist/
         echo inputs.doit=${{inputs.doit}}
         echo inputs.doit=${{inputs.pypi_prefix}}
-        aptest/aptest.py --check-glob-num 'dist/*.whl' '${{inputs.upload2_expect_num_whl}}'
-        aptest/aptest.py --check-glob-num 'dist/*.tar.gz' '${{inputs.upload2_expect_num_sdist}}'
+        aptest/aptest.py --check-glob-num 'dist/*.whl' '${{inputs.expect_num_whl}}'
+        aptest/aptest.py --check-glob-num 'dist/*.tar.gz' '${{inputs.expect_num_tgz}}'
 
     - name: pypi-publish
       if:
