@@ -103,15 +103,23 @@ except ImportError:
     from . import github
     from . import simple_repository
 
-# We get Aptest's version from `version.py` if we have been installed,
-# otherwise from setup.py itself.
-try:
-    import version
-    g_version = version.g_version
-except ImportError:
-    import setup
-    g_version = setup.g_version
 
+def aptest_version():
+    '''
+    Returns Aptest's version string.
+    
+    We get Aptest's version from `version.py` if we have been installed,
+    otherwise from setup.py itself.
+    
+    We lazily import setup because otherwise pipcl-13 writes to stdout, which
+    breaks command-line completion.
+    '''
+    try:
+        import version
+        return version.g_version
+    except ImportError:
+        import setup
+        return setup.g_version
 
 # Get improved display of exceptions and stacktraces.
 backtrace.exception_hook_install()
@@ -3872,7 +3880,7 @@ def main(state, argv):
     else:
         # Just output elapsed time by default.
         pipcl.g_log_format = f'[+%d]: {os.path.basename(sys.prefix)}: '
-    pipcl.log(f'Aptest version: {g_version}')
+    pipcl.log(f'Aptest version: {aptest_version()}')
     pipcl.log(f'Current directory: {os.getcwd()}')
     sha, comment, diff, _branch = get_self_gitinfo()
     pipcl.log(f'Args:')
