@@ -1237,9 +1237,10 @@ def get_args(state, argv):
 
             elif arg == '--pytest-wrap':
                 state.pytest_wrap = next(args)
+                allowed = ('gdb', 'valgrind', 'helgrind', 'valgrind-drd', 'pyinstrument')
                 Assert(
-                        state.pytest_wrap in ('gdb', 'valgrind', 'helgrind', 'pyinstrument'),
-                        f'{state.pytest_wrap=} should be one of: gdb valgrind helgrind pyinstrument',
+                        state.pytest_wrap in allowed,
+                        f'{state.pytest_wrap=} should be one of: {allowed}',
                         )
             
             elif arg == '--pytest-wrap-gdb-args':
@@ -3603,7 +3604,7 @@ def do_test_single(state, package, failed_packages):
                 #
                 command += f' tests'
 
-            if state.pytest_wrap in ('valgrind', 'helgrind'):
+            if state.pytest_wrap in ('valgrind', 'helgrind', 'valgrind-drd'):
                 if not state.pytest_options:
                     command += ' -sv'
             if state.pytest_wrap == 'pyinstrument':
@@ -3649,6 +3650,19 @@ def do_test_single(state, package, failed_packages):
                             f' --fullpath-after='
                             f' {command}'
                             )
+                elif state.pytest_wrap == 'valgrind-drd':
+                    state.env_extra['PYMUPDF_RUNNING_ON_VALGRIND'] = '1'
+                    if not _free_threads():
+                        state.env_extra['PYTHONMALLOC'] = 'malloc'
+                    command = (
+                            f' valgrind'
+                            f' --tool=drd'
+                            f' --trace-children=no'
+                            f' --num-callers=20'
+                            f' --error-exitcode=100'
+                            f' --fullpath-after='
+                            f' {command}'
+                            )
                 else:
                     assert 0, f'Unrecognised {state.pytest_wrap=}.'
             command = f'cd {directory} && {command}'
@@ -3675,7 +3689,7 @@ def do_test(state):
     '''
     Writes pytest results into state.results['packages'][package]['junit'].
     '''
-    if state.pytest_wrap in ('valgrind', 'helgrind'):
+    if state.pytest_wrap in ('valgrind', 'helgrind', 'valgrind-drd'):
         if state.system_packages:
             pipcl.log('Installing valgrind.')
             pipcl.run(f'sudo apt update')
