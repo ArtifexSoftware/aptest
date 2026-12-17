@@ -4260,8 +4260,8 @@ def main(state, argv):
                     inputs['doit'] = '1' if state.upload2_doit else '0'
                     inputs['modify'] = state.upload2_modify
                     if not state.upload2_modify:
-                        inputs['expect_num_whl'] = 23
-                        inputs['expect_num_tgz'] = 3
+                        inputs['expect_num_whl'] = '23'
+                        inputs['expect_num_tgz'] = '3'
                     if command == 'upload2-test':
                         inputs['pypi_prefix'] = 'test.'
                     else:
