@@ -164,7 +164,7 @@ def git_push(path, repository, remote_branch, state, *, tmpcommit=True, doit=Tru
             # an item on stash list that will restore all changes including
             # newly-added files.
             pipcl.run(f'cd {path} && git stash && git stash apply')
-            pipcl.run(f'cd {path} && git commit -m "Aptest temporary commit" -a')
+            pipcl.run(f'cd {path} && git commit --no-verify -m "Aptest temporary commit" -a')
     tmp_path_remove = None
     try:
         key_path, key_env = _get_key(state, repository)
