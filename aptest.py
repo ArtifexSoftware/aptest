@@ -869,6 +869,7 @@ def make_state():
     state.remote = None
     state.remote_prefix = None
     state.remote_prefix_default = dict()
+    state.remote_reverse_sync = False
     state.remote_rsync_path = None
     state.remote_rsync_wsl = False
     state.remote_sync = list()
@@ -1408,6 +1409,9 @@ def get_args(state, argv):
                 remote = next(args).as_text()
                 prefix = next(args).as_text()
                 state.remote_prefix_default[remote] = prefix
+            
+            elif arg == '--remote-reverse-sync':
+                state.remote_reverse_sync = args.get_bool()
 
             elif arg == '--remote-rsync-path':
                 state.remote_rsync_path = next(args).as_text()
@@ -2129,7 +2133,7 @@ def do_remote(state, argv):
                 ticker=state.ticker,
                 )
 
-    if 1:
+    if state.remote_reverse_sync:
         # Copy contents of remote wheelhouse back to local machine.
         filters = list()
         for package in state.packages_build:
@@ -2148,7 +2152,7 @@ def do_remote(state, argv):
                 state=state,
                 filters=filters,
                 )
-    if 1:
+    if 0:
         # Copy test-gnn-results/ back to local machine. Macmini's rsync appears
         # too old for `--ignore-missing-args` so we ignore any error.
         e = sync_reverse(
