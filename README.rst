@@ -206,6 +206,11 @@ Otherwise:
   called ``venv-aptest-<pthonversion>-<wordsize>``.
 * For convenience,
   a symbolic link ``venv-aptest`` will be created that points to this venv.
+* Environment variable APTEST_AUTOVENV_VERBOSE controls diagnostics when creating the venv.
+* Creation/enter of a venv can be disabled by setting AUTOVENV_DOIT=0.
+
+* The `build`_ command builds and installs into the current venv.
+* The `test`_ command tests packages that are installed in the current venv.
 
 
 Run remotely
@@ -343,7 +348,8 @@ See the `test`_ command.
 Build/test with cibuildwheel
 ----------------------------
 
-* Instead of separately building and testing packages, Aptest can use `cibuildwheel <https://cibuildwheel.pypa.io/en/stable/>`__.
+* Instead of separately building and testing packages,
+  Aptest can use `cibuildwheel <https://cibuildwheel.pypa.io>`_.
 * This builds a wheel, and runs tests using `pytest <https://docs.pytest.org>`_.
 * We add each wheel to our internal package repository.
 * We set ``PIP_EXTRA_INDEX_URL`` to point to our internal package repository.
@@ -821,19 +827,6 @@ Instructions for releasing wheels for:
 Details
 -------
 
-
-Use of Python venv virtual environments
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Aptest automatically creates a venv and re-runs itself inside it
-(disable this by setting ``APTEST_VENV=0`` in the environment).
-
-* The `build`_ command builds and installs into the current venv.
-* The `test`_ command tests packages that are installed in the current venv.
-
-See the `-v`_ option.
-
-
 Machine-readable results file
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 A file ``aptest-wheelhouse/results.json`` will be created,
@@ -1226,31 +1219,32 @@ This:
 * Runs: ``cd aptest-git-pymupdf_office && python setup.py --rawbuild ..\csharp_devel``
 
 
-..
-    Environment variables
-    ^^^^^^^^^^^^^^^^^^^^^
+Environment variables
+---------------------
 
-    APTEST_COMPLETION_DEBUG
-    APTEST_DOT_APTEST 
-    APTEST_PIPCL
-    APTEST_VENV
-    APTEST_WHEELHOUSE
-    AUTOVENV_DOIT
-    CIBW_ARCHS
-    CIBW_ARCHS_WINDOWS``, ``CIBW_ARCHS_MACOS`` and ``CIBW_ARCHS_LINUX
-    CIBW_BUILD
-    CIBW_ENABLE
-    CIBW_PYODIDE_VERSION
-    CIBW_REPAIR_WHEEL_COMMAND_WINDOWS
-    CIBW_SKIP
-    CIBW_TEST_COMMAND
-    COMP_LINE
-    GITHUB_ACTIONS
-    PIPCL_CHANGE_VERSIONS
-    PIP_EXTRA_INDEX_URL
-    PIP_NO_CLEAN
-    PYMUPDF_SETUP_MUPDF_REBUILD
-    PYMUPDF_SETUP_VERSION
+* APTEST_AUTOVENV_VERBOSE - see `Python virtual environments`_.
+* APTEST_COMPLETION_DEBUG - see `completion`_.
+* APTEST_DOT_APTEST  - see `~/.aptest`_.
+* APTEST_PIPCL - see `Make Aptest itself use local pipcl`_.
+* APTEST_WHEELHOUSE - see `cibw`_ and `test`_.
+* AUTOVENV_DOIT - see Python virtual environments
+* CIBW_ARCHS
+* CIBW_ARCHS_LINUX
+* CIBW_ARCHS_MACOS
+* CIBW_ARCHS_WINDOWS
+* CIBW_BUILD
+* CIBW_ENABLE
+* CIBW_PYODIDE_VERSION
+* CIBW_REPAIR_WHEEL_COMMAND_WINDOWS
+* CIBW_SKIP
+* CIBW_TEST_COMMAND
+* COMP_LINE - see `completion`_.
+* GITHUB_ACTIONS
+* PIPCL_CHANGE_VERSIONS - see `Building development wheels`_.
+* PIP_EXTRA_INDEX_URL - see `Build/test with cibuildwheel`_.
+* PIP_NO_CLEAN - see `--build-pip-no-clean`_.
+* PYMUPDF_SETUP_MUPDF_REBUILD - see `-b`_.
+* PYMUPDF_SETUP_VERSION
 
 
 Command-line arguments
@@ -1272,6 +1266,37 @@ Commands and options
 * Usually command `test`_ would be specified after commands such as `build`_.
 * Options and commands can be interleaved but it may be clearer to separate
   them on the command line.
+
+
+Getting help on individual commands and options
+...............................................
+If a command or option is followed by ``-h`` or ``--help``, Aptest will show
+help about the command or option, and exit.
+
+The relevant help text is extracted from `<README.rst>`__
+with `docutils <https://pypi.org/project/docutils/>`__
+and formatted as text with `rst2txt <https://pypi.org/project/rst2txt/>`__.
+
+For example::
+
+    > aptest/aptest.py --show-metadata -h
+    --show-metadata <wheel-path>|<sdist>
+    ************************************
+
+       Shows contents of the METADATA file in specified wheel or sdist.
+
+       * Can be specified multiple times.
+    > 
+
+If there is no matching command or option,
+Aptest shows a list of similar args.
+    
+Also see:
+
+* `--help`_
+* `-h`_
+* `docs`_
+* `help`_
 
 
 Option values
@@ -1440,7 +1465,14 @@ docs
 ....
     Convert `<README.rst>`__ into `<README.rst.html>`__.
 
-    Currently uses `docutils <https://pypi.org/project/docutils/>`__.
+    Uses `docutils <https://pypi.org/project/docutils/>`__.
+    
+    Also see:
+    
+    * `Getting help on individual commands and options`_
+    * `--help`_
+    * `-h`_
+    * `help`_
 
 
 draft
@@ -1512,6 +1544,13 @@ gnn-train
 help
 ....
     Builds `<README.rst.html>`__ documentation and opens in web browser.
+
+    Also see:
+    
+    * `Getting help on individual commands and options`_
+    * `--help`_
+    * `-h`_
+    * `docs`_
 
 
 populate
@@ -1784,7 +1823,10 @@ Options
     
     Also see:
     
-    * `--help`_.
+    * `Getting help on individual commands and options`_
+    * `--help`_
+    * `docs`_
+    * `help`_
 
 
 .. _--history:
@@ -2004,8 +2046,7 @@ Options
 
 -r <remote>
 ...........
-    Run ourselves on remote machine(s) and on success copy wheels
-    back to local machine.
+    Run the current Aptest command on a remote machine(s).
 
     If ``<remote>`` is ``@github``, we run on Github:
 
@@ -2064,16 +2105,15 @@ Options
 
     * On success:
 
-      * Wheels are copied back into local directory
-        ``aptest-wheelhouse/``.
-
-      * `test-gnn`_ results directory ``test-gnn-results/`` is synced to local machine.
+      * If `--remote-reverse-sync`_ was specified,
+        wheels are copied back into local directory ``aptest-wheelhouse/``.
     
     * Also see:
     
       * `--remote-do`_
-      * `--remote-prefix`_
       * `--remote-prefix-default`_
+      * `--remote-prefix`_
+      * `--remote-reverse-sync`_
       * `--remote-rsync-path`_
       * `--remote-rsync-wsl`_
 
@@ -2576,9 +2616,11 @@ Options
     
     Also see:
     
-    * `-h`_.
-
-.. _--langchain:
+    * `Getting help on individual commands and options`_
+    * `--help`_
+    * `-h`_
+    * `docs`_
+    * `help`_
 
 
 .. _--key:
@@ -2636,6 +2678,8 @@ Options
 
     * `Keys/tokens`_.
 
+
+.. _--langchain:
 
 --langchain <langchain-pymupdf-layout-location>
 ...............................................
@@ -2962,8 +3006,8 @@ Options
 
 .. _--pytest-wrap:
 
---pytest-wrap gdb | valgrind | helgrind | pyinstrument
-......................................................
+--pytest-wrap gdb | valgrind | helgrind | pyinstrument | ''
+...........................................................
     Makes `test`_ command run `pytest <https://docs.pytest.org>`_ under specified tool.
     
     With ``gdb``:
@@ -2983,6 +3027,8 @@ Options
     
     * The ``.pyisession`` file can be used to generate other reports.
     * With `-r`_, remote ``.pyisession`` files will be synced back to local wheelhouse.
+    
+    If an empty string is used, we use the default behaviour.
 
 
 .. _--pytest-wrap-gdb-args:
@@ -3280,6 +3326,14 @@ Also see:
         --remote-prefix-default jules-asus python312
     
     Also see `~/.aptest`_.
+
+
+.. _--remote-reverse-sync:
+
+--remote-reverse-sync (bool)
+............................
+    If true, remote wheelhouse is rsync-ed to local machine after running on
+    remote with `-r`_.
 
 
 .. _--remote-rsync-path:
@@ -3735,6 +3789,30 @@ completion
 Changelog
 ---------
 
+* Added `Environment variables`_ section.
+* Fixed breakage of bash completion.
+* In `<README.rst.html>`__, hide older changelog entries by default,
+  using ``<details>...</details>``.
+* Removed use of APTEST_VENV=0 to disable create/enter venv.
+  Instead use AUTOVENV_DOIT=0 - see `Python virtual environments`_.
+* Show help text for individual command/option if followed by ``-h`` or ``--help``.
+  See `Getting help on individual commands and options`_.
+* `--pytest-wrap`_
+  
+  * Added support for ``valgrind drd``.
+  * Fixed use of ``valgrind`` and ``helgrind`` with free threading Python.
+  * Accept empty string, uses the default behaviour.
+* `--remote-reverse-sync`_ - new, controls whether we copy remote wheelhouse back to local machine;
+  default is now false.
+* `-r @github`_ - ignore git hooks when committing/pushing local checkouts to user branch on github.
+
+
+.. raw:: html
+
+    <details>
+    <summary>Show/hide full changelog</summary>
+
+
 **2026-12-15**
 
 * In `Release procedure`_, added section about finding issues/tests that are fixed by a new mupdf version.
@@ -3968,7 +4046,7 @@ Changelog
 * Added autovenv tests.
 * Added package ``pymupdf_office`` (with alias ``office``) for renamed pymupdfpro package.
 * Added control over whether we enter a venv with environment variable ``APTEST_VENV``,
-  see `Use of Python venv virtual environments`_.
+  see ``Use of Python venv virtual environments``.
 * Fixed `--run`_'s handling of empty package name.
 * Don't show output of ``git diff`` on Windows because can have spurious output from newline diffs.
 * Various improvements to autovenv.
@@ -4453,3 +4531,8 @@ Changelog
 * Fix flake8 errors.
 * Fix codespell errors.
 * All docs are now in `<README.rst>`__.
+
+
+.. raw:: html
+
+    </details>
