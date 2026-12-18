@@ -53,3 +53,17 @@ def test_log_timestamps():
             )
     print(f'test_log_timestamps():')
     print(textwrap.indent(text, '    '))
+
+
+def test_help():
+    text = pipcl.run(
+            f'{sys.executable} aptest.py docs -h',
+            capture=True,
+            env_extra=dict(APTEST_AUTOVENV_VERBOSE='0', APTEST_DOT_APTEST='0'),
+            )
+    text = text.replace('\r', '')   # For windows.
+    print(textwrap.indent(text, '    '))
+    lines = text.split('\n')
+    assert len(lines) > 8
+    assert lines[0] == 'docs'
+    assert lines[1] == '****'
