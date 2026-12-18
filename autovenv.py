@@ -156,7 +156,8 @@ def enter(*,
         return
     
     elif venv_path and os.path.realpath(venv_path) == os.path.realpath(sys.prefix):
-        log(f'autovenv.enter(): already in requested venv - sys.prefix is same as venv_path (with os.path.realpath()).')
+        if verbose >= 2:
+            log(f'autovenv.enter(): already in requested venv - sys.prefix is same as venv_path (with os.path.realpath()).')
         return
     
     else:
@@ -175,17 +176,16 @@ def enter(*,
             still run inside the venv, and return the types.SimpleNamespace
             from venv.EnvBuilder.ensure_directories().
             '''
-            venv_path = os.path.abspath(venv_path)
-            
+            venv_path_abs = os.path.abspath(venv_path)
             do_setup_venv = True
             
             # Create/update venv.
             if create == 3:
                 # Delete any existing venv.
-                shutil.rmtree(venv_path, ignore_errors=1)
-                assert not os.path.exists(venv_path)
+                shutil.rmtree(venv_path_abs, ignore_errors=1)
+                assert not os.path.exists(venv_path_abs)
             
-            if create == 1 and os.path.isdir(venv_path):
+            if create == 1 and os.path.isdir(venv_path_abs):
                 # Don't update existing venv, don't call <setupfn>, don't
                 # install <packages>.
                 do_setup_venv = False
@@ -200,22 +200,22 @@ def enter(*,
                 else:
                     kwargs = create_kwargs
                 log(f'autovenv.enter(): {venv_path=}: Create/update venv with venv.create(), {kwargs=}.')
-                venv.create(venv_path, **kwargs)
+                venv.create(venv_path_abs, **kwargs)
             
             # We need a builder context even if we haven't
             # called venv.create(), so make a dummy call of
             # `builder.ensure_directories()` here.
             builder = venv.EnvBuilder()
-            builder_context = builder.ensure_directories(venv_path)
+            builder_context = builder.ensure_directories(venv_path_abs)
             
             # Enter the venv by adding to the environment.
             log(f'autovenv.enter(): {venv_path=}: Updating environ to enter venv.')
             os.environ['PATH'] = builder_context.bin_path + os.pathsep + os.environ['PATH']
-            os.environ['VIRTUAL_ENV'] = venv_path
+            os.environ['VIRTUAL_ENV'] = venv_path_abs
             
             # Also set AUTOVENV_VENV_PATH so we know later on if we are
             # rerunning in the autovenv venv
-            os.environ['AUTOVENV_VENV_PATH'] = venv_path
+            os.environ['AUTOVENV_VENV_PATH'] = venv_path_abs
             
             # Setup/install packages.
             if do_setup_venv:
