@@ -62,7 +62,7 @@ class ArgsEq:
         self.current = None
         self._returned_items = list()
         
-    def next(self, spliteq=False):
+    def next(self, spliteq=False, peek=False):
         '''
         Returns (item, pos) for next item in self.argv. Does not raise
         exception on EOF.
@@ -79,6 +79,8 @@ class ArgsEq:
                         Will be non-zero and point to character after '=' if
                         <spliteq> is true and argv[pos] contains '=' and we are
                         returning the value.
+            peek:
+                If true, we leave the current position unchanged.
         '''
         pos = (self.pos, self.pos_sub)
         if self.pos_sub:
@@ -100,8 +102,12 @@ class ArgsEq:
                     ret = ret[:eq]
                 else:
                     self.pos += 1
-        self.current = ret
-        self._returned_items.append((ret, pos))
+        if peek:
+            self.pos, self.pos_sub = pos
+            return ret
+        else:
+            self.current = ret
+            self._returned_items.append((ret, pos))
         return ret, pos
 
     def replace(self, pos_a, pos_b, new_args):
@@ -291,13 +297,22 @@ class Args:
         '''
         return self.next()
     
-    def next(self, spliteq=False):
+    def next(self, spliteq=False, peek=False):
         '''
         Returns an Arg for next item in argv.
         
         If we have reached EOF, the returned Arg has .text = StopIteration (the
         class itself, not an instance of the class).
+        
+        Args:
+            spliteq:
+                If true we treat `foo=bar` as two args `foo` and `bar`.
+            peek:
+                If true we return a plain string, and we do not update the
+                current position.
         '''
+        if peek:
+            return self.args_eq.next(spliteq=spliteq, peek=True)
         text, pos = self.args_eq.next(spliteq=spliteq)
         arg = Arg(text, pos, self.completions)
         self.current = arg
