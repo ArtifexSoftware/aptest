@@ -57,6 +57,7 @@ autovenv_packages = [
         'requests',
         'setuptools<81',
         'xmltodict',
+        'rst2txt',
         ]
 
 if sys.argv[1:] == ['completion'] or COMP_LINE:
@@ -914,6 +915,87 @@ def make_state():
     return state
 
 
+_readme_doc = None
+_readme_args = None
+
+def _get_readme_doc_args():
+    '''
+    Returns (doc, args), extracted from README.rst:
+    * doc - the docutils tree.
+    * args - dict mapping each Aptest arg / command to its docutils node extracted from README.rst.
+      [This is from section `command-line-arguments` / `commands` | `options`.]
+    
+    https://stackoverflow.com/questions/12883428/how-to-parse-restructuredtext-in-python
+    '''
+    global _readme_args
+    if not _readme_args:    # pylint: disable=too-many-nested-blocks
+        # Create mapping from option/command to docutils node.
+        _readme_args = dict()
+        import docutils.core
+        path = f'{g_root}/README.rst'
+        rst = pipcl.fs_read(path)
+        _readme_doc = docutils.core.publish_doctree(rst)
+
+        # Look for items in README in section command-line-arguments / commands|options.
+        #
+        def get_sections(node):
+            for child in node:
+                if isinstance(child, docutils.nodes.section):
+                    yield child
+        
+        for child in get_sections(_readme_doc):    # pylint: disable=too-many-nested-blocks
+            if 'command-line-arguments' in child.attributes['ids']:
+                for child in get_sections(child):
+                    if 'commands' in child.attributes['ids'] or 'options' in child.attributes['ids']:
+                        for child in get_sections(child):
+                            names = child['names']
+                            # Each option/command can have multiple labels; we want the
+                            # one without any args, i.e. no spaces.
+                            name = None # Keep pylint quiet.
+                            for name in names:
+                                if ' ' not in name:
+                                    break
+                            else:
+                                assert 0, f'No simple label in {names=}.'
+                            _readme_args[name] = child
+    
+    return _readme_doc, _readme_args
+    
+
+def get_help(arg):
+    '''
+    Returns help text for <arg>, extracted from README.rst and formatted as
+    text using package rst2txt.
+    '''
+    doc, args = _get_readme_doc_args()
+    node = args.get(arg)
+    if node is None:
+        arg_prefixes = list()
+        for arg2 in args:
+            if arg2.startswith(arg):
+                arg_prefixes.append(arg2)
+        ret = f'No help available for {arg!r}.'
+        import difflib
+        approxes = difflib.get_close_matches(arg, args.keys())
+        if approxes:
+            ret+= f' Did you mean one of:\n'
+            for approx in approxes:
+                ret += f'    {approx}\n'
+            ret += '?'
+    else:
+        # Return text of <node>. Converting <node> on its own doesn't work - we
+        # seem to need a top-level document containing settings. So we modify
+        # <doc> in place, making <node> its only child.
+        import rst2txt
+        import docutils.core
+        del doc.children[:] # Depends on docutils.core implementation details.
+        doc.append(node)
+        ret_utf8 = docutils.core.publish_from_doctree(doc, writer=rst2txt.Writer())
+        ret = ret_utf8.decode()
+        
+    return ret
+
+
 def get_args(state, argv):
     '''
     Parses command-line args in <argv> and returns a State instance (args, state, regions),
@@ -1021,6 +1103,12 @@ def get_args(state, argv):
             # Allow `--foo=bar` here.
             arg = args.next(spliteq=1)
             #pipcl.log(f'{arg=}')
+            
+            next_peek = args.next(peek=True)
+            if next_peek in ('-h', '--help'):
+                help_text = get_help(arg.as_str())
+                print(help_text)
+                return 'help', None
             
             if 0:
                 pass
@@ -3854,6 +3942,7 @@ def docs_make():
 
 
 def main(state, argv):
+    # pylint: disable=too-many-return-statements
     if github_workflow_unimportant():
         return
     
@@ -3861,6 +3950,8 @@ def main(state, argv):
     if args is None:
         # COMP_LINE.
         return 0
+    if args == 'help':
+        return args
     
     # Set APTEST_WHEELHOUSE. Note that do_cibw_single() prefixes with `/host`
     # if running on linux so that it works from within the manylinux docker.
@@ -3907,7 +3998,7 @@ def main(state, argv):
     pipcl.log(f'Aptest gitinfo: {sha=}: {comment}')
 
     if state.show_help:
-        p = os.path.abspath(f'{__file__}/../README.rst')
+        p = f'{g_root}/README.rst'
         with open(p) as f:
             text = f.read()
         pipcl.log(text)
@@ -4619,6 +4710,9 @@ def main0():
             pipcl.log(text)
         finally:
             # This is always run, even if we get an exception not derived from
+            if e == 'help':
+                # We showed help for an option/command, e.g. from `aptest.py --foo -h`.
+                sys.exit(0)
             e = e or 0
             if COMP_LINE:
                 pass
