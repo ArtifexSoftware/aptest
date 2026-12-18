@@ -85,6 +85,7 @@ jobs:
         ls -l dist/
         rm -r dist/results.json
         rm -r dist/simple
+        rm -f dist/simple.lock
         ls -l dist/
         echo inputs.doit=${{inputs.doit}}
         echo inputs.doit=${{inputs.pypi_prefix}}
