@@ -53,3 +53,16 @@ def test_log_timestamps():
             )
     print(f'test_log_timestamps():')
     print(textwrap.indent(text, '    '))
+
+
+def test_help():
+    leaf = os.path.basename(root)   # Typically 'aptest'.
+    text = pipcl.run(
+            f'cd {root}/.. && {sys.executable} {leaf}/aptest.py docs -h',
+            capture=True,
+            )
+    print(textwrap.indent(text, '    '))
+    lines = text.split('\n')
+    assert len(lines) > 8
+    assert lines[0] == 'docs'
+    assert lines[1] == '****'
