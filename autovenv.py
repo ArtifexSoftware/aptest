@@ -168,7 +168,7 @@ def enter(*,
         if sys.prefix == sys.base_prefix:
             log(f'autovenv.enter(): Not in a venv.')
         else:
-            log(f'autovenv.enter(): In unrelated venv, {sys.prefix=}.')
+            log(f'autovenv.enter(): In unrelated venv, {sys.prefix=} {sys.base_prefix=} {venv_path=}.')
         
         def setup(venv_path, packages, create):
             '''
