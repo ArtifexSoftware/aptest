@@ -47,7 +47,9 @@ COMP_POINT = os.environ.get('COMP_POINT')
 # Use autovenv.py to create/enter a venv.
 # Note that we don't have a way to use anything other than pypi's pipcl.
 autovenv_create = 2
-autovenv_verbose = 1
+
+APTEST_AUTOVENV_VERBOSE = os.environ.get('APTEST_AUTOVENV_VERBOSE', '1')
+autovenv_verbose = int(APTEST_AUTOVENV_VERBOSE)
 
 APTEST_PIPCL = os.environ.get('APTEST_PIPCL')
 autovenv_packages = [
