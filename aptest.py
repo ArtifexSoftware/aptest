@@ -8,6 +8,7 @@ See README.rst for details.
 import atexit
 import fnmatch
 import glob
+import gzip
 import importlib.metadata
 import json
 import os
@@ -82,6 +83,7 @@ autovenv.enter(
 #
 import filelock # pylint:disable=wrong-import-position
 import packaging.metadata   # pylint:disable=wrong-import-position
+import packaging.utils      # pylint:disable=wrong-import-position
 import pipcl    # pylint:disable=wrong-import-position
 import xmltodict    # pylint:disable=wrong-import-position
 
@@ -794,6 +796,7 @@ def make_state():
     state.build_type = None
     state.build_pip_no_clean = False
     state.check_glob_nums = list()
+    state.check_upload_dir = None
     state.check_pulled = False
     state.check_pushed = False
     state.check_unchanged = False
@@ -1159,6 +1162,10 @@ def get_args(state, argv):
                 if n_ != '':
                     state.check_glob_nums.append((glob_, n_.as_int()))
             
+            elif arg == '--check-upload-dir':
+                state.check_upload_dir = next(args).as_str()
+                Assert(state.check_upload_dir, 'Expected a directory for --check-upload-dir')
+
             elif arg == '--check-pushed':
                 state.check_pushed = args.get_bool()
 
@@ -1783,6 +1790,68 @@ def wheel_metadata(wheel_path):
         return metadata, metadata2
     else:
         Assert(0, f'Not a .whl or .tar.gz: {wheel_path}')
+
+
+def check_upload_wheel(path, name):
+    '''Check the required dist-info files and the contents listed in RECORD.'''
+    from wheeltruth.check import check_artifacts  # pylint: disable=import-error
+
+    with zipfile.ZipFile(path) as archive:
+        prefix = '-'.join(os.path.basename(path).split('-')[:2]) + '.dist-info/'
+        for leaf in ('METADATA', 'WHEEL', 'RECORD'):
+            archive.getinfo(prefix + leaf)
+        # wheeltruth 0.2.0 only verifies SHA-256 digests. Check the CRC
+        # even for members whose RECORD entry uses another algorithm.
+        bad = archive.testzip()
+        Assert(bad is None, f'Bad CRC for {bad}')
+
+    # The compatibility wheels contain only metadata. Some compiled
+    # extensions in the native wheels have no type stubs.
+    allowed_warnings = {
+            'wheel-no-python': ('pymupdf-layout', 'pymupdf4llm'),
+            'typing-stub-missing': ('pymupdf', 'pymupdf-lite'),
+            }
+    report = check_artifacts([path])[0]
+    problems = []
+    for finding in report.findings:
+        if finding.severity == 'info':
+            continue
+        if finding.severity == 'warning' and name in allowed_warnings.get(finding.code, ()):
+            continue
+        problems.append(f'{finding.code}: {finding.message}')
+    Assert(not problems, '\n'.join(problems))
+
+
+def check_upload_dir(directory):
+    '''Check the final upload directory without modifying the files.'''
+    with os.scandir(directory) as entries:
+        files = sorted(entries, key=lambda entry: entry.name)
+    Assert(files, f'Empty upload directory: {directory}')
+    for entry in files:
+        Assert(entry.is_file(follow_symlinks=False), f'Not a regular file: {entry.path}')
+        Assert(entry.name.endswith(('.whl', '.tar.gz')), f'Unexpected upload file: {entry.path}')
+
+    # Only the release check needs wheeltruth. Pin the version because we
+    # use its Python API to distinguish expected warnings from errors.
+    subprocess.run([sys.executable, '-m', 'pip', 'install', 'wheeltruth==0.2.0'], check=True)
+    for entry in files:
+        try:
+            if entry.name.endswith('.whl'):
+                name, version, _, _ = packaging.utils.parse_wheel_filename(entry.name)
+                check_upload_wheel(entry.path, name)
+            else:
+                name, version = packaging.utils.parse_sdist_filename(entry.name)
+                # Reading PKG-INFO alone can miss a truncated gzip stream.
+                with gzip.open(entry.path) as stream:
+                    while stream.read(1024 * 1024):
+                        pass
+            raw, _ = wheel_metadata(entry.path)
+            metadata = packaging.metadata.Metadata.from_email(raw)
+            Assert(packaging.utils.canonicalize_name(metadata.name) == name, f'Wrong project: {metadata.name}')
+            Assert(metadata.version == version, f'Wrong version: {metadata.version}')
+        except Exception as e:
+            raise AptestUserError(f'Invalid distribution {entry.path}: {e}') from e
+    pipcl.log(f'Validated {len(files)} distributions in {directory}.')
 
 
 def cibw_build_filter(CIBW_BUILD, metadata):
@@ -4165,7 +4234,8 @@ def main(state, argv):
             # Use rsync/ssh to sync to/run on remote machine.
             return do_remote(state, args.argv)
         
-    if not state.commands and not state.remote_github_workflow_ids and not state.remote_github_yml:
+    if not any((state.commands, state.remote_github_workflow_ids, state.remote_github_yml,
+                state.check_glob_nums, state.check_upload_dir)):
         pipcl.log(f'## Warning, no commands specified so nothing to do.')
     
     if state.run_commands and 'run' not in state.commands:
@@ -4231,6 +4301,9 @@ def main(state, argv):
     for package in state.packages_test:
         Assert(package in state.packages, f'Cannot test because location is not specified: {package=}')
     
+    if state.check_upload_dir:
+        check_upload_dir(state.check_upload_dir)
+
     for (glob_, n_) in state.check_glob_nums:
         items = glob.glob(glob_)
         text = f'Expected number of matches for {glob_!r} to be {n_}, but actual number is {len(items)}:\n'
