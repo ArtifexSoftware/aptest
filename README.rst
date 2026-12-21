@@ -154,9 +154,9 @@ We build/test several packages (ignoring the trivial ``pymupdf-layout`` and ``py
 * pymupdf-lite
 * pymupdf-office
 
-The build/test for ``pymupdf`` and ``pymupdf-office`` is fairly limited in scope,
-as it is for only windows-x64, linux-x64/arm64 and macos-arm64,
-and the standard Python versions.
+We build ``pymupdf`` and ``pymupdf-office`` for windows-x64, linux-x64/arm64
+and macos-arm64 with standard Python versions. We also build ``pymupdf``
+for windows-arm64.
 
 However ``pymupdf-lite`` is much more varied, requiring these Github runners:
 
@@ -412,8 +412,8 @@ central git repositories:
 Build release wheels
 ^^^^^^^^^^^^^^^^^^^^
 
-Make release, building/testing on Github, downloading to local machine,
-and uploading to https://pypi.org (also see `Release procedure`_)::
+Build and test the release on GitHub and download the files locally.
+For review and publication, follow the `Release procedure`_::
 
     aptest/aptest.py --release-1
     aptest/aptest.py --release-2
@@ -537,7 +537,16 @@ Instructions for releasing wheels for:
     * ``pymupdf_office``
 
 
-* Get local checkout of latest version of each package, corresponding to what will be released.
+The person making the release is responsible for unlocking PyMuPDF's
+``main`` branch, pushing the changes and tags, and sending the announcements.
+
+* You need permission to push to ``ArtifexSoftware/aptest`` and run GitHub
+  Actions there (see `Keys/tokens`_). Each PyPI project must trust the
+  repository's ``upload.yml`` workflow as a publisher (see `upload2`_).
+
+* Get local checkouts of the versions to release. Run the examples from
+  the parent directory of ``aptest``, ``PyMuPDF``, ``PyMuPDFPro``,
+  ``pymupdf4llm`` and ``pymupdf_layout``.
 
 * Ensure that pymupdf's ``setup.py`` specifies the correct mupdf version.
 
@@ -605,7 +614,7 @@ Instructions for releasing wheels for:
   * For all issues mentioned as fixed in ``changes.txt``, ensure that
     the corresponding Github issue is labelled as ``Fixed in next release``.
 
-* Test local checkouts of all packages on Github machines:
+* Test the local checkouts on GitHub with lower-case source options:
 
     ``aptest/aptest.py -r @github -p PyMuPDF --layout pymupdf_layout --4llm pymupdf4llm --pdf4llm pymupdf4llm --office PyMuPDFPro cibw``
 
@@ -615,24 +624,27 @@ Instructions for releasing wheels for:
   so that different `--release-*`_ options can select different subsets
   (see `-i`_'s `upper-case-package names`_ section).
   
+  Specify both ``-P`` and ``--PLITE`` for the same PyMuPDF checkout.
+  Aptest builds both ``pymupdf`` and ``pymupdf-lite`` from it.
+
   To use local checkouts:
 
-      ``-P PyMuPDF --LAYOUT pymupdf_layout --4LLM pymupdf4llm --PDF4LLM pymupdf4llm --OFFICE PyMuPDFPro``
+      ``-P PyMuPDF --PLITE PyMuPDF --LAYOUT pymupdf_layout --4LLM pymupdf4llm --PDF4LLM pymupdf4llm --OFFICE PyMuPDFPro``
   
   Or to use specific sha's for each package:
 
-      ``-P 'git:--sha ...' --LAYOUT 'git:--sha ...' --4LLM 'git:--sha ...' --PDF4LLM 'git:--sha ...' --OFFICE 'git:--sha ...'``
+      ``-P 'git:--sha ...' --PLITE 'git:--sha ...' --LAYOUT 'git:--sha ...' --4LLM 'git:--sha ...' --PDF4LLM 'git:--sha ...' --OFFICE 'git:--sha ...'``
 
   Or to use the latest remote versions in git:
   
-      ``-P git: --LAYOUT git: --4LLM git: --PDF4LLM git: --OFFICE git:``
+      ``-P git: --PLITE git: --LAYOUT git: --4LLM git: --PDF4LLM git: --OFFICE git:``
   
-* In `~/.aptest`_, specify an empty release wheelhouse directory, for example:
+* In `~/.aptest`_, set `--wheelhouse-release`_ to a separate directory
+  that is empty at the start of the release, for example:
   
     ``--wheelhouse-release release-1.27.2``
 
-  This will eventually hold all release wheels and sdists prior to them being
-  uploaded to https://pypi.org.
+  Keep this directory throughout the release, including any retries.
 
 * Lock Github Pymupdf branch ``main``
 
@@ -698,6 +710,8 @@ Instructions for releasing wheels for:
   
   Test the wheels:
   
+  * Test a fresh install and an upgrade from the previous release.
+    Use separate environments for ``pymupdf`` and ``pymupdf-lite``.
   * ``pip install pytest``
   * ``pytest PyMuPDF/tests`` etc.
 
@@ -706,22 +720,32 @@ Instructions for releasing wheels for:
     https://github.com/pymupdf/PyMuPDF
         Settings / Branches / main / ... / Edit / Lock branch
 
-* Make the release by uploading all wheels and sdists to https://pypi.org/:
+* Do a dry run (the default). See `upload2`_ for details.
 
-  ``aptest/aptest.py upload2``
-  
+  ``aptest/aptest.py --upload2-doit=0 upload2``
+
+  Confirm that the workflow succeeded and skipped the ``pypi-publish`` step.
+
+* To publish the wheels and sdists to https://pypi.org/, enable
+  `--upload2-doit`_ explicitly.
+
+  ``aptest/aptest.py --upload2-doit=1 upload2``
+
+  Confirm that ``pypi-publish`` succeeded. Install from PyPI in a fresh
+  environment and verify the installed versions.
+
   (Using `upload2`_ instead of `upload`_ was first done for the 2.2 release on
   2026-11-25, and ensures that wheels have provenance.)
 
 * Update central repositories:
 
   * Repositories are:
-  
+
     * ``PyMuPDF``
     * ``PyMuPDFPro``
     * ``pymupdf4llm``
     * ``pymupdf_layout``
-  
+
   * If building with local checkouts, push each to github.
 
   * Tag each repository:
@@ -775,7 +799,8 @@ Instructions for releasing wheels for:
     remove all code that is specific to the previous major release
     of MuPDF. E.g. grep for ``FZ_VERSION`` or ``mupdf_version_tuple``.
 
-  * Update https://pymupdf.readthedocs.io:
+  * Coordinate the rebuild of https://pymupdf.readthedocs.io with the
+    documentation maintainer. If you are doing the rebuild:
 
     * Go to: https://readthedocs.io
     * Click ``Log in``.
@@ -1681,11 +1706,11 @@ upload2
     
     Uploads to https://pypi.org with provenance.
     
-    * Runs on Github so that pypi.org provenance can be automatically created.
+    * Runs the GitHub workflow ``.github/workflows/upload.yml`` in Aptest.
+      The publishing step is skipped unless `--upload2-doit`_ is enabled.
     * See https://docs.pypi.org/attestations/
-    * Gets wheels from from previously-run Aptest workflows,
+    * Gets wheels and sdists from previously-run Aptest workflows,
       using workflow ids stored in local release wheelhouse from `--remote-github-workflow-identity`_.
-    * Uses Aptest's ``.github/workflows/upload.yml``.
     * The provenance information is only for the upload.yml workflow,
       it does not include any provenance information for the workflows that created the wheels etc
       (though the provenance information might contain their workflow ids).
@@ -1722,7 +1747,9 @@ upload2-test
 ............
     Experimental.
     
-    As `upload2`_ except uploads to https://test.pypi.org.
+    Keep ``--upload2-doit=0``. The current workflow does not pass a
+    TestPyPI repository URL to the publishing action. Enabling publication
+    can therefore send files to production PyPI.
 
 
 wheelhouse-modify
@@ -3247,8 +3274,8 @@ Also see:
 
 .. _--remote-github-workflow-ids:
 
---remote-github-workflow-id <workflow_ids>
-..........................................
+--remote-github-workflow-ids <workflow_ids>
+...........................................
     Like `--remote-github-workflow-id`_,
     but allows specification of multiple (space-separated) ids.
 
