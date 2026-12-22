@@ -1323,7 +1323,7 @@ def get_args(state, argv):
 
             elif arg == '--pytest-wrap':
                 state.pytest_wrap = next(args)
-                allowed = ('gdb', 'valgrind', 'helgrind', 'valgrind-drd', 'pyinstrument')
+                allowed = ('gdb', 'valgrind', 'helgrind', 'valgrind-drd', 'pyinstrument', '')
                 Assert(
                         state.pytest_wrap in allowed,
                         f'{state.pytest_wrap=} should be one of: {allowed}',
@@ -3753,7 +3753,7 @@ def do_test_single(state, package, failed_packages):
                             f' {command}'
                             )
                 else:
-                    assert 0, f'Unrecognised {state.pytest_wrap=}.'
+                    Assert(0, f'Unrecognised {state.pytest_wrap=}.')
             command = f'cd {directory} && {command}'
             e = pipcl.run(
                     command,
