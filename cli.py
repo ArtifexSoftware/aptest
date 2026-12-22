@@ -185,6 +185,9 @@ class Arg:
     A command-line argument which automatically adds items to a Completion when
     compared or converted to a specific type.
     '''
+    def __bool__(self):
+        return self.text != ''
+    
     def __init__(self, text, pos, completions):
         '''
         text:
