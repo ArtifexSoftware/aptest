@@ -2333,6 +2333,18 @@ Options
     If true, fail if git diff is not empty in local checkout.
 
 
+.. _--check-upload-dir:
+
+--check-upload-dir <directory>
+..............................
+    Check that the directory contains only regular wheel and ``.tar.gz``
+    sdist files, with at least one distribution. Check archive integrity
+    and compare the project name and version in the metadata with the
+    filename. Use wheeltruth to check each wheel's contents against its
+    ``RECORD``, including SHA-256 hashes and file sizes.
+    Use `--check-glob-num`_ for expected file counts.
+
+
 .. _--cibw-ignore-test-failures:
 
 --cibw-ignore-test-failures (bool)
