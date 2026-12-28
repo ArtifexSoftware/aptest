@@ -4480,14 +4480,10 @@ def main(state, argv):
     
         # Write results.json. We only do this if packages have been specified.
         if state.results['packages']:
-            try:
-                path_results = f'{state.wheelhouse}/results.json'
-                with open(path_results, 'w') as f:
-                    json.dump(state.results, f, indent='    ')
-                pipcl.log(f'Have written results to: {path_results}')
-            except Exception as e:
-                pipcl.log(f'Ignoring: {e}')
-                pass
+            path_results = f'{state.wheelhouse}/results.json'
+            with open(path_results, 'w') as f:
+                json.dump(state.results, f, indent='    ')
+            pipcl.log(f'Have written results to: {path_results}')
 
     do_piprepo(state.wheelhouse)
 
