@@ -10,6 +10,7 @@ import fnmatch
 import glob
 import importlib.metadata
 import json
+import multiprocessing
 import os
 import platform
 import re
@@ -3941,6 +3942,47 @@ def docs_make():
     return _docutils(f'{g_root}/README.rst')
 
 
+def system_info():
+    ret = dict()
+    ret['environ'] = dict()
+    ret['environ']['USER'] = os.environ.get('USER')
+    ret['python'] = dict()
+    ret['python']['Py_GIL_DISABLED'] = sysconfig.get_config_var('Py_GIL_DISABLED')
+    ret['python']['multiprocessing.cpu_count()'] = multiprocessing.cpu_count()
+    ret['python']['os.cpu_count()'] = os.cpu_count()
+    if hasattr(os, 'process_cpu_count'):    # python>=3.13.
+        ret['python']['os.process_cpu_count()'] = os.process_cpu_count()
+    ret['python']['platform.machine()'] = platform.machine()
+    ret['python']['platform.python_implementation()'] = platform.python_implementation()
+    ret['python']['platform.python_version()'] = platform.python_version()
+    ret['python']['platform.system()'] = platform.system()
+    ret['python']['platform.system()'] = platform.system()
+    ret['python']['platform.uname()'] = list(platform.uname())
+    ret['python']['sys.base_prefix'] = sys.version
+    ret['python']['sys.executable'] = sys.executable
+    ret['python']['sys.prefix'] = sys.version
+    ret['python']['sys.version'] = sys.version
+    ret['python']['sys.version_info'] = sys.version_info
+    ret['python']['wordsize'] = sys.maxsize.bit_length() + 1
+    
+    ret['python']['platform'] = dict()
+    for i in dir(platform):
+        if i.startswith('_'):
+            continue
+        try:
+            value = getattr(platform, i)()
+        except Exception:
+            pass
+        else:
+            pipcl.log(f'platform.{i}: {value}')
+            ret['python']['platform'][f'{i}()'] = value
+    
+    if hasattr(sys, '_is_gil_enabled'):
+        ret['python']['sys._is_gil_enabled()'] = sys._is_gil_enabled()  # pylint:disable=protected-access
+    
+    return ret
+
+
 def main(state, argv):
     # pylint: disable=too-many-return-statements
     if github_workflow_unimportant():
@@ -4220,6 +4262,9 @@ def main(state, argv):
         if directory:
             sha, comment, diff, branch = pipcl.git_info(directory)
             state.results['packages'][package]['git'] = dict(sha=sha, comment=comment, diff=diff, branch=branch)
+    
+    # Populate state.results with system information.
+    state.results['system'] = system_info()
     
     if 1:
         pipcl.log(f'{state.packages=}')
