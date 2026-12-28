@@ -320,7 +320,7 @@ def sync(remote, remote_dir, path, ssh_command, verbose, state):    # pylint: di
 g_package_info = {
         'aptest':
             {
-                'git_remote': 'git@github.com:ArtifexSoftware/aptest.git',
+                'git_remote': 'https://github.com/ArtifexSoftware/aptest.git',
                 'git_branch': 'main',
                 'aliases':  [],
                 'order': -1,
@@ -335,7 +335,7 @@ g_package_info = {
             },
         'pdf2docx':
             {
-                'git_remote': 'git@github.com:ArtifexSoftware/pdf2docx.git',
+                'git_remote': 'https://github.com/ArtifexSoftware/pdf2docx.git',
                 'git_branch': 'master',
                 'aliases':  [],
                 'order': 2,
@@ -343,21 +343,21 @@ g_package_info = {
             },
         'pymupdf':
             {
-                'git_remote': 'git@github.com:pymupdf/PyMuPDF.git',
+                'git_remote': 'https://github.com/pymupdf/PyMuPDF.git',
                 'git_branch': 'main',
                 'aliases':  ['p'],
                 'order': 1,
             },
         'pymupdf_mid':
             {
-                'git_remote': 'git@github.com:pymupdf/PyMuPDF.git',
+                'git_remote': 'https://github.com/pymupdf/PyMuPDF.git',
                 'git_branch': 'main',
                 'aliases':  ['pmid'],
                 'order': 1,
             },
         'pymupdf_lite':
             {
-                'git_remote': 'git@github.com:pymupdf/PyMuPDF.git',
+                'git_remote': 'https://github.com/pymupdf/PyMuPDF.git',
                 'git_branch': 'main',
                 'aliases':  ['plite'],
                 'order': 1,
@@ -372,7 +372,7 @@ g_package_info = {
             },
         'pdf4llm':
             {
-                'git_remote': 'git@github.com:pymupdf/pymupdf4llm.git',
+                'git_remote': 'https://github.com/pymupdf/pymupdf4llm.git',
                 'git_branch': 'main',
                 'directory': 'pdf4llm',
                 'aliases':  [],
@@ -405,7 +405,7 @@ g_package_info = {
             },
         'langchain_pymupdf_layout':
             {
-                'git_remote': 'git@github.com:pymupdf/langchain-pymupdf-layout.git',
+                'git_remote': 'https://github.com/pymupdf/langchain-pymupdf-layout.git',
                 'git_branch': 'main',
                 'aliases':  ['langchain'],
                 'order': 4,
@@ -422,7 +422,7 @@ g_package_info = {
         
         'pipcl':
             {
-                'git_remote': 'git@github.com:ArtifexSoftware/pipcl.git',
+                'git_remote': 'https://github.com/ArtifexSoftware/pipcl.git',
                 'git_branch': 'main',
                 'aliases':  [],
                 'order': -2,
@@ -438,7 +438,7 @@ g_package_info = {
         
         'parse_bench':
             {
-                'git_remote': 'git@github.com:pymupdf/ParseBench-Version-Lab.git',
+                'git_remote': 'https://github.com/pymupdf/ParseBench-Version-Lab.git',
                 'git_branch': 'main',
                 'aliases':  ['pb'],
                 'order': 4,
@@ -446,7 +446,7 @@ g_package_info = {
         
         'pymupdf_chart':
             {
-                'git_remote': 'git@github.com:pymupdf/pymupdf-chart.git',
+                'git_remote': 'https://github.com/pymupdf/pymupdf-chart.git',
                 'git_branch': 'main',
                 'aliases':  ['chart'],
                 'order': 4,
