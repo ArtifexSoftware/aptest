@@ -1504,7 +1504,7 @@ def get_args(state, argv):
 
             elif arg == '--remote-rsync-wsl':
                 state.remote_rsync_wsl = args.get_bool()
-
+            
             elif arg == '--run':
                 package = next(args)
                 if package.as_text():
@@ -1655,6 +1655,7 @@ def get_args(state, argv):
                     'help',
                     'run',
                     'populate',
+                    'results-push',
                     'sdist',
                     'test',
                     'test-gnn',
@@ -3597,7 +3598,7 @@ def do_test_gnn(state):
             json.dump(ret, f, indent='    ', sort_keys=1)
         
         if state.test_gnn_push:
-            push_results(out_json, state.env_extra)
+            push_results(out_json, os.path.basename(out_json), state.env_extra)
         else:
             pipcl.log(f'Not pushing results to PyMuPDF-performance-results: {out_json=}')
     
@@ -4265,6 +4266,7 @@ def main(state, argv):
     
     # Populate state.results with system information.
     state.results['system'] = system_info()
+    state.results['date_time'] = g_date_time
     
     if 1:
         pipcl.log(f'{state.packages=}')
@@ -4360,9 +4362,9 @@ def main(state, argv):
                 elif command == 'remote-github-wait':
                     _remote_github_get(state, state.remote_github_workflow_ids)
                 
-                elif command == 'test-gnn':
-                    do_test_gnn(state)
-
+                elif command == 'results-push':
+                    push_results(f'{state.wheelhouse}/results.json', f'aptest-results-{g_date_time}.json', state.env_extra)
+                
                 elif command == 'run':
                     run_results = dict()
                     for package, command in state.run_commands:
@@ -4390,6 +4392,9 @@ def main(state, argv):
                 
                 elif command == 'test':
                     do_test(state)
+                
+                elif command == 'test-gnn':
+                    do_test_gnn(state)
                 
                 elif command in ('upload', 'upload-test'):
                     test_pypi_org = (command == 'upload-test')
@@ -4473,13 +4478,16 @@ def main(state, argv):
         for path in paths_to_delete:
             pipcl.fs_remove(path)
     
-        try:
-            path_results = f'{state.wheelhouse}/results.json'
-            with open(path_results, 'w') as f:
-                json.dump(state.results, f, indent='    ')
-            pipcl.log(f'Have written results to: {path_results}')
-        except Exception:
-            pass
+        # Write results.json. We only do this if packages have been specified.
+        if state.results['packages']:
+            try:
+                path_results = f'{state.wheelhouse}/results.json'
+                with open(path_results, 'w') as f:
+                    json.dump(state.results, f, indent='    ')
+                pipcl.log(f'Have written results to: {path_results}')
+            except Exception as e:
+                pipcl.log(f'Ignoring: {e}')
+                pass
 
     do_piprepo(state.wheelhouse)
 
@@ -4655,27 +4663,21 @@ def venv_in(path=None):
 
 def push_results(
         path,
+        path_in_git,
         env_extra,
         ):
     '''
-    Pushes new performance data as a JSON file to Github repository
+    Pushes file to Github repository
     ArtifexSoftware/PyMuPDF-performance-results.
-
-    We clone the results repository, and write `results` to a file called
-    `name` using json.dump(). And we create/overwrite a softlink called
-    `name_latest` that points to `name`.
-
-    Then we use `git add`, `git commit` and `git push` to push the new results
-    file and `results-latest` softlink to the results repository.
-
+    
     Args:
         path:
-            Name of results file.
-        name_latest:
-            Name of softlink to create that links to `name`.
+            File to push.
+        env_extra:
+            Used when running git commands.
 
-    We require environment variable PYMUPDF_PERFORMANCE_RESULTS_RW to be set to
-    github access token. If not present, we return quietly.
+    We clone the results repository, add <path> as top-level file
+    os.path.basename(path), and push.
     '''
     # Get results repository.
     remote = f'git@github.com:ArtifexSoftware/PyMuPDF-performance-results'
@@ -4691,12 +4693,11 @@ def push_results(
     pipcl.run(f'cd {local} && git config user.name "aptest"')
 
     # Copy into results checkout.
-    leaf = os.path.basename(path)
-    shutil.copy2(path, f'{local}/{leaf}')
+    shutil.copy2(path, f'{local}/{path_in_git}')
     
     # Push to results repository.
-    pipcl.run(f'cd {local} && git add {leaf}')
-    pipcl.run(f'cd {local} && git commit -m "{leaf}: new results."')
+    pipcl.run(f'cd {local} && git add {path_in_git}')
+    pipcl.run(f'cd {local} && git commit -m "{path_in_git}: new results."')
     pipcl.run(f'cd {local} && git push -v', env_extra=env_extra)
 
     pipcl.log(f'Have pushed results to {remote}.')
