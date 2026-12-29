@@ -30,6 +30,7 @@ jobs:
                 'python3.15  aptest.py -m git: --plite git: build test -e PYMUPDF_TEST_QUICK=1',
                 'python3.14t aptest.py -m git: --plite git: build test -e PYMUPDF_TEST_QUICK=1 -e PYMUPDF_SETUP_PY_LIMITED_API=0',
                 'python3.15t aptest.py -m git: --plite git: build test -e PYMUPDF_TEST_QUICK=1 -e PYMUPDF_SETUP_PY_LIMITED_API=0',
+                'python3.15t aptest.py -m git: --plite git: build test -e PYMUPDF_TEST_QUICK=1 -e PYMUPDF_SETUP_PY_LIMITED_API=0 -e PYMUPDF_SETUP_THREAD_SAFE=1 --pytest-junit-xml --results-push',
                 ]
 
       # Avoid cancelling of all runs after a single failure.
