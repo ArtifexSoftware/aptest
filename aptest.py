@@ -149,7 +149,7 @@ def cibw_cp(*version_minors):
     return ' '.join(ret)
 
 
-def git_push(path, repository, remote_branch, state, *, tmpcommit=True, doit=True):
+def git_push(path, repository, remote_branch, state, *, tmpcommit=True, doit=True, force=True):
     '''
     Pushes <path> to <repository> (or 'origin' if None).
     
@@ -186,8 +186,9 @@ def git_push(path, repository, remote_branch, state, *, tmpcommit=True, doit=Tru
             env_extra = state.env_extra | dict(GIT_SSH_COMMAND = GIT_SSH_COMMAND)
         else:
             env_extra = state.env_extra
+        force2 = ' -f' if force else ''
         pipcl.run(
-                f'cd {path} && git push -fv {repository or "origin"} HEAD:refs/heads/{remote_branch}',
+                f'cd {path} && git push{force2} -v {repository or "origin"} HEAD:refs/heads/{remote_branch}',
                 prefix='git push: ',
                 env_extra=env_extra,
                 )
@@ -873,6 +874,7 @@ def make_state():
     state.remote_rsync_wsl = False
     state.remote_sync = list()
     state.results = dict()
+    state.results_push = False
     state.run_commands = list()
     state.show_help = False
     state.show_metadata = list()
@@ -1336,8 +1338,7 @@ def get_args(state, argv):
 
             elif arg == '--python':
                 pos = args.pos
-                state.python = next(args).as_text()
-                args.args_eq.set(pos, '')   # Avoid recursion when we rerun ourselves.
+                state.python = next(args)
             
             elif arg == '-r':
                 state.remote_arg = args.pos
@@ -1504,6 +1505,9 @@ def get_args(state, argv):
 
             elif arg == '--remote-rsync-wsl':
                 state.remote_rsync_wsl = args.get_bool()
+            
+            elif arg == '--results-push':
+                state.results_push = args.get_bool()
             
             elif arg == '--run':
                 package = next(args)
@@ -1813,11 +1817,18 @@ def cibw_build_filter(CIBW_BUILD, metadata):
 
 
 def github_api_url(info):
+    '''
+    Converts a github remote (git:* or https*) to https://api.github.com/repos/*.
+    '''
     git_remote = info['git_remote']
-    m = re.match('^git@github.com:(.+).git$', git_remote)
-    Assert(m, f'Unrecognised remote: {git_remote=}')
-    name = m.group(1)
-    return f'https://api.github.com/repos/{name}'
+    if m := re.match('^git@github.com:(.+).git$', git_remote):
+        name = m.group(1)
+        return f'https://api.github.com/repos/{name}'
+    elif m := re.match('https://github.com/(.+).git', git_remote):
+        name = m.group(1)
+        return f'https://api.github.com/repos/{name}'
+    else:
+        Assert(m, f'Unrecognised remote: {git_remote=}')
 
 
 def git_compare_remote(directory):
@@ -2007,9 +2018,9 @@ def do_remote_github(state, args, *, yml=None, inputs=None):
 
     if yml:
         # Run specific .yml directly.
-        pipcl.log(f'Running .yml instead of aptest.py: {state.remote_github_yml}')
-        if c := yml.find(':') >= 0:
-            package, yml = state.remote_github_yml[:c], state.remote_github_yml[c+1:]
+        pipcl.log(f'Running .yml instead of aptest.py: {yml}')
+        if (c := yml.find(':')) >= 0:
+            package, yml = yml[:c], yml[c+1:]
             package = package_alias(package)
             info = name_info(state, package)
         else:
@@ -3598,7 +3609,7 @@ def do_test_gnn(state):
             json.dump(ret, f, indent='    ', sort_keys=1)
         
         if state.test_gnn_push:
-            push_results(out_json, os.path.basename(out_json), state.env_extra)
+            push_results(state)
         else:
             pipcl.log(f'Not pushing results to PyMuPDF-performance-results: {out_json=}')
     
@@ -4086,12 +4097,14 @@ def main(state, argv):
     
     # Rerun with different python if `--python` is specified.
     if not state.remote and state.python:
+        python = state.python.as_text()
         python_version = pipcl.run(
-                f'{state.python} -c "import platform;'
+                f'{python} -c "import platform;'
                     f' print(platform.python_version())"',
                 capture=1,
                 )
         python_version_tuple = tuple(python_version.split('.'))
+        args.args_eq.set(state.python.pos, '')  # So we don't recurse.
         if platform.python_version_tuple()[:2] == python_version_tuple[:2]:
             pipcl.log(
                     f'Already running on required python.'
@@ -4099,12 +4112,13 @@ def main(state, argv):
                     )
         else:
             pipcl.log(
-                    f'{state.python=}: rerunning because'
+                    f'{python=}: rerunning because'
                         f' {platform.python_version_tuple()[:2]=}'
                         f' != {python_version_tuple[:2]=}'
                     )
+            
             e = pipcl.run(
-                    f'{state.python} {shlex.join(args.argv)}',
+                    f'{python} {shlex.join(args.argv)}',
                     check=0,
                     env_extra=dict(APTEST_NESTED='1'),
                     )
@@ -4363,7 +4377,7 @@ def main(state, argv):
                     _remote_github_get(state, state.remote_github_workflow_ids)
                 
                 elif command == 'results-push':
-                    push_results(f'{state.wheelhouse}/results.json', f'aptest-results-{g_date_time}.json', state.env_extra)
+                    push_results(state)
                 
                 elif command == 'run':
                     run_results = dict()
@@ -4484,6 +4498,9 @@ def main(state, argv):
             with open(path_results, 'w') as f:
                 json.dump(state.results, f, indent='    ')
             pipcl.log(f'Have written results to: {path_results}')
+        
+        if state.results_push:
+            push_results(state)
 
     do_piprepo(state.wheelhouse)
 
@@ -4657,32 +4674,31 @@ def venv_in(path=None):
         return sys.prefix != sys.base_prefix
 
 
-def push_results(
-        path,
-        path_in_git,
-        env_extra,
-        ):
+def push_results(state):
     '''
-    Pushes file to Github repository
+    Pushes results.json to Github repository
     ArtifexSoftware/PyMuPDF-performance-results.
-    
-    Args:
-        path:
-            File to push.
-        env_extra:
-            Used when running git commands.
 
-    We clone the results repository, add <path> as top-level file
-    os.path.basename(path), and push.
+    We clone/update the ArtifexSoftware/PyMuPDF-performance-results
+    repository, add <wheelhouse>/results.json as top-level file
+    aptest-results-{g_date_time}.json, and push.
+    
+    This is experimental so we use branch `jules`.
     '''
+    path = f'{state.wheelhouse}/results.json'
+    path_in_git = f'aptest-results-{g_date_time}.json'
+    
     # Get results repository.
-    remote = f'git@github.com:ArtifexSoftware/PyMuPDF-performance-results'
+    remote = f'git@github.com:ArtifexSoftware/PyMuPDF-performance-results.git'
     local = 'aptest-git-pymupdf-performance-results'
+    branch = 'jules'
+    key = _get_key2(state, remote, on_error=None)
     pipcl.git_get(
             local,
-            remote='git@github.com:ArtifexSoftware/PyMuPDF-performance-results.git',
-            branch='jules',
-            env_extra=env_extra,
+            remote=remote,
+            branch=branch,
+            env_extra=state.env_extra,
+            key=key,
             )
 
     pipcl.run(f'cd {local} && git config user.email "julian.smith@artifex.com"')
@@ -4694,7 +4710,7 @@ def push_results(
     # Push to results repository.
     pipcl.run(f'cd {local} && git add {path_in_git}')
     pipcl.run(f'cd {local} && git commit -m "{path_in_git}: new results."')
-    pipcl.run(f'cd {local} && git push -v', env_extra=env_extra)
+    git_push(local, remote, branch, state, tmpcommit=0, force=0)
 
     pipcl.log(f'Have pushed results to {remote}.')
 
