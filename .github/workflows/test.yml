@@ -46,12 +46,14 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          # Required for graal builds.
-
-      - uses: actions/setup-python@v5
-        #with:
-        #  python-version: '3.12'
+          # The last item will be the default.
+          # Select a python version with (for example) `aptest/aptest.py -r @github --python 3.15t ...`.
+          python-version: |
+            3.15t
+            3.14t
+            3.15
+            3.14
+          allow-prereleases: true
 
       # https://github.com/pypa/cibuildwheel/issues/2114
       # https://cibuildwheel.pypa.io/en/stable/faq/#emulation
