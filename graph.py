@@ -1,19 +1,29 @@
 #! /usr/bin/env python3
 
+'''
+Experimental generation of graphs from
+PyMuPDF:tests/test_threads.py:test_threads_performance():
+
+    aptest/graph.py plot-pymupdf-threads-performance
+'''
+
+import calendar
 import glob
 import sys
 import time
+
+import pipcl
 
 try:
     import backtrace
     import doct
     import json
-    import pipcl
+    import results_dict
 except ImportError:
     from . import backtrace
     from . import doct
     from . import json
-    from . import pipcl
+    from . import results_dict
 
 
 # Get improved display of exceptions and stacktraces.
@@ -323,7 +333,81 @@ def plot_gnn_html(paths, out_text, out_html):
                         f.write(f'| {value=}')
                     f.write('\n')
                 f.write('----\n')
-                
+
+
+def dictp(d, *items):
+    '''
+    Ensures sequence of nested dicts matching <items>, within dict <d>.
+    
+    If d is {} then
+    `dictp(dict(), a, b, c, e)` sets it to {a: {b: {c: e}}} and returns e.
+    
+    Equivalent to:
+        d.setdefault(items[0], dict()).setdefault(items[1], dict()) ... .setdefault(items[-3], dict()).setdefault(items[-2], items[-1])
+    
+    >>> d = {}
+    >>> dictp(d, 'a', 'b', 'c', 'd')
+    'd'
+    >>> d
+    {'a': {'b': {'c': 'd'}}}
+    
+    We don't overwrite existing item:
+    >>> dictp(d, 'a', 'b', 'c', 'dd')
+    'd'
+    >>> d
+    {'a': {'b': {'c': 'd'}}}
+    
+    >>> dictp(d, 'a', 'b', 'p', 'q')
+    'q'
+    >>> d
+    {'a': {'b': {'c': 'd', 'p': 'q'}}}
+    '''
+    for item in items[:-2]:
+        d = d.setdefault(item, dict())
+    d = d.setdefault(items[-2], items[-1])
+    return d
+
+
+def plot_pymupdf_threads_performance(
+        out_html,
+        *,
+        ppr_git_branch='jules',
+        ):
+    '''
+    Generates html file <out_html>, containing graphs showing
+    performance from test_threads_performance(), as recorded in
+    github.com:ArtifexSoftware/PyMuPDF-performance-results.
+    
+    Creates/updates local checkout of
+    github.com:ArtifexSoftware/PyMuPDF-performance-results.
+    '''
+    # Clone/update local checkout of
+    # github.com:ArtifexSoftware/PyMuPDF-performance-results.
+    ppr_path = pipcl.git_get(
+            'aptest-git-pymupdf-performance-results',
+            remote='git@github.com:ArtifexSoftware/PyMuPDF-performance-results.git',
+            branch=ppr_git_branch,
+            )
+    
+    # Create <data>, a dict containing performance data suitable for passing
+    # directly to plotly_html(). We use all aptest-results-*.json files.
+    data = dict()
+    for path in glob.glob(f'{ppr_path}/aptest-results-*.json'):
+        try:
+            results, performance = results_dict.get_results(path, 'tests.test_threads:test_threads_performance', 'results.json')
+        except Exception as e:
+            print(f'Ignoring {path=} because: {type(e)}: {e}')
+            continue
+        date_time = results['date_time']
+        date_time = calendar.timegm(time.strptime(date_time, '%Y-%m-%d-%H-%M-%S'))
+        for num_threads, p in performance['num_threads'].items():
+            for pdf_path, t in p['path'].items():
+                dictp(data, pdf_path, 'xaxis_name', 'date-time')
+                dictp(data, pdf_path, 'yaxis_name', f'time (s)')
+                dictp(data, pdf_path, 'lines', f'{num_threads=:s}', 'points', list()).append((date_time, t))
+    plotly_html(data, out_html)
+    pipcl.log(f'Have created {out_html=}.')
+    
 
 def plot_gnn_html_select(
         out_html,
@@ -425,6 +509,8 @@ if __name__ == '__main__':
             inputdata = dict()
             paths = list(args)
             plot_gnn_html(paths, 'aptest_test_graph.txtt', 'aptest_test_graph.html')
-            
+        
+        elif arg == 'plot-pymupdf-threads-performance':
+            plot_pymupdf_threads_performance('pymupdf-threads-performance.html')
         else:
             assert 0, f'Unrecognised {arg=}.'
