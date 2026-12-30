@@ -8,10 +8,12 @@ See README.rst for details.
 import atexit
 import fnmatch
 import glob
+import hashlib
 import importlib.metadata
 import json
 import multiprocessing
 import os
+from pathlib import Path
 import platform
 import re
 import shlex
@@ -20,8 +22,11 @@ import subprocess
 import sys
 import sysconfig
 import tarfile
+import tempfile
 import textwrap
 import time
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 import zipfile
 
 
@@ -83,6 +88,8 @@ autovenv.enter(
 #
 import filelock # pylint:disable=wrong-import-position
 import packaging.metadata   # pylint:disable=wrong-import-position
+import packaging.requirements   # pylint:disable=wrong-import-position
+import packaging.utils      # pylint:disable=wrong-import-position
 import pipcl    # pylint:disable=wrong-import-position
 import xmltodict    # pylint:disable=wrong-import-position
 
@@ -325,6 +332,23 @@ g_package_info = {
                 'git_branch': 'main',
                 'aliases':  [],
                 'order': -1,
+                'pure': True,
+            },
+        'muinfer':
+            {
+                'git_remote': 'https://github.com/ArtifexSoftware/MuInfer.git',
+                'git_branch': 'main',
+                'aliases': [],
+                'submodules': False,
+                'order': -1,
+            },
+        'muocr':
+            {
+                'git_remote': 'https://github.com/ArtifexSoftware/MuOCR.git',
+                'git_branch': 'main',
+                'aliases': [],
+                'submodules': False,
+                'order': 0,
                 'pure': True,
             },
         'mupdf':
@@ -1380,7 +1404,13 @@ def get_args(state, argv):
                 # Add all packages registered with upper-case names. Each
                 # --release-* arg will select the packages is needs to build
                 # and test, using `--bt`.
+                full = arg in ('--release-1', '--release-2', '--release-11')
+                inference = ''
                 for package, location in state.packages_for_release.items():
+                    if package in INFERENCE_PACKAGES:
+                        if not full:
+                            continue
+                        inference += f'{package},'
                     new_args += f' --{package} {shlex.quote(location.as_str())}'
                 
                 if 0:
@@ -1398,11 +1428,11 @@ def get_args(state, argv):
                 
                 elif arg == '--release-1':
                     # pymupdf: windows-x64, linux-x64, macos-arm64.
-                    new_args += f' --bt {b_mupdf}pymupdf,pymupdf_office,pymupdf_layout,pymupdf4llm,pdf4llm sdist'
+                    new_args += f' --bt {b_mupdf}{inference}pymupdf,pymupdf_office,pymupdf_layout,pymupdf4llm,pdf4llm sdist'
                 
                 elif arg == '--release-2':
                     # pymupdf: linux-arm64.
-                    new_args += f' --bt {b_mupdf}pymupdf,pymupdf_office,pymupdf_layout,pymupdf4llm,pdf4llm --remote-github-runners linux-arm'
+                    new_args += f' --bt {b_mupdf}{inference}pymupdf,pymupdf_office,pymupdf_layout,pymupdf4llm,pdf4llm --remote-github-runners linux-arm'
                 
                 elif arg == '--release-3':
                     # pymupdf_lite: windows-x64, linux-x64, macos-arm64.
@@ -1445,7 +1475,7 @@ def get_args(state, argv):
                     # pymupdf: windows-arm64. We omit pymupdf-office because
                     # smartoffice does not currently build on Gihub's
                     # windows-arm runners, due to them only having VS 2026.
-                    new_args += f' --bt {b_mupdf}pymupdf,pymupdf_layout,pymupdf4llm,pdf4llm sdist --remote-github-runners windows-arm64'
+                    new_args += f' --bt {b_mupdf}{inference}pymupdf,pymupdf_layout,pymupdf4llm,pdf4llm sdist --remote-github-runners windows-arm64'
                 
                 else:
                     Assert(0, f'Unrecognised {arg=}.')
@@ -2273,6 +2303,10 @@ def build_sdist(state, package, directory):
     '''
     if platform.system() != 'Linux':
         return
+    if package in ('pymupdf', 'pymupdf_lite'):
+        # setup.py runs on the host after cibuildwheel. The manylinux
+        # container's /host paths cannot be used to read Layout requirements.
+        _modify_build_env(state, package, cibw=False)
     if package in (
             'pdf2docx',
             'pdf4llm',
@@ -2371,6 +2405,178 @@ def _4llm_new_layout(directory):
     return os.path.exists(f'{directory}/setup.py')
 
 
+INFERENCE_PACKAGES = ('muinfer', 'muocr')
+
+
+def _runtime_requirements(state):
+    """Read default (no extras) requirements from the actual product wheels."""
+    result = None
+    if 'pymupdf' in state.packages_build:
+        for path in Path(state.wheelhouse).glob('pymupdf-*.whl'):
+            _, (metadata, _) = wheel_metadata(str(path))
+            current = {}
+            for text in metadata.get('requires_dist', ()):
+                req = packaging.requirements.Requirement(text)
+                name = packaging.utils.canonicalize_name(req.name)
+                if name not in (*INFERENCE_PACKAGES, 'onnxruntime'):
+                    continue
+                if req.marker and not req.marker.evaluate({'extra': ''}):
+                    continue
+                Assert(name not in current, f'Duplicate {name} requirement in {path}')
+                current[name] = req
+            Assert(result is None or current == result, 'Conflicting PyMuPDF runtime requirements')
+            result = current
+    return result or {}
+
+
+def _resolve_inference(state, wheels, *, cibw=False):
+    """Complete a full build from its wheel metadata. Explicit inputs win."""
+    requirements = _runtime_requirements(state)
+    for name in INFERENCE_PACKAGES:
+        if name not in requirements or name in wheels:
+            continue
+        req = requirements[name]
+        specs = list(req.specifier)
+        Assert(len(specs) == 1 and specs[0].operator == '==' and '*' not in specs[0].version,
+                f'Expected an exact PyMuPDF dependency, got {req}. Specify --{name} explicitly.')
+        source = state.env_extra.get('APTEST_INFERENCE_SOURCE', os.environ.get('APTEST_INFERENCE_SOURCE', 'pypi'))
+        Assert(source in ('git', 'pypi'), f'Unknown APTEST_INFERENCE_SOURCE={source!r}')
+        location = 'git:' if source == 'git' else f'pip:{req.specifier}'
+        state.packages[name] = (location, None)
+        state.results['packages'][name] = {'location': location}
+        state.packages_build.append(name)
+        wheels[name] = _inference_wheel(state, name, cibw=cibw)
+        simple_repository.make(state.wheelhouse)
+    return requirements
+
+
+def _check_inference_inputs(state):
+    """Protect input wheels from the normal clean-wheelhouse step."""
+    output = Path(state.wheelhouse).resolve()
+    for package in INFERENCE_PACKAGES:
+        location, _ = state.packages.get(package, ('', None))
+        if location and location.startswith('pip:'):
+            spec = location[4:]
+            if spec.startswith('file:'):
+                spec = url2pathname(urlsplit(spec).path)
+            if '://' not in spec and urlsplit(spec).path.lower().endswith('.whl'):
+                spec = spec.split('#', 1)[0]
+                source = Path(spec).resolve()
+                Assert(output not in source.parents,
+                        f'Keep {package} input outside the output wheelhouse: {source}')
+
+
+def _wheel_hash(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _inference_wheel(state, package, *, cibw=False):
+    """Stage one explicitly selected dependency, preserving its independent version."""
+    location, _ = state.packages[package]
+    with tempfile.TemporaryDirectory(dir=os.path.abspath(state.wheelhouse)) as dest:
+        if location.startswith('pip:'):
+            spec = location[4:]
+            if not urlsplit(spec).path.lower().endswith('.whl'):
+                spec = package + spec
+            # A prebuilt input must never fall back to compiling an sdist.
+            pipcl.run([sys.executable, '-m', 'pip', 'download', '--no-deps',
+                    '--only-binary=:all:', '--no-cache-dir', '-d', dest, spec],
+                    env_extra=state.env_extra)
+        else:
+            source = os.path.abspath(_get_local(package, state))
+            if location.startswith('git:') and 'git' not in state.results['packages'][package]:
+                state.results['packages'][package]['git'] = {'sha': pipcl.git_info(source)[0]}
+            if cibw and package == 'muinfer':
+                # Keep the native project's build selector and installed-wheel tests.
+                env = {**os.environ, **state.env_extra}
+                for key in ('CIBW_BUILD', 'CIBW_TEST_COMMAND', 'CIBW_REPAIR_WHEEL_COMMAND_LINUX',
+                        'CIBW_REPAIR_WHEEL_COMMAND_MACOS', 'CIBW_REPAIR_WHEEL_COMMAND_WINDOWS'):
+                    env.pop(key, None)
+                pipcl.run([sys.executable, '-m', 'cibuildwheel', '--output-dir', dest],
+                        cwd=source, env=env)
+            else:
+                pipcl.run([sys.executable, '-m', 'pip', 'wheel', '--no-deps', '-w', dest, source],
+                        env_extra=state.env_extra)
+        paths = glob.glob(f'{dest}/*.whl')
+        Assert(len(paths) == 1, f'Expected one wheel for {package}: {paths}')
+        path, = paths
+        leaf = os.path.basename(path)
+        name, version, _, tags = packaging.utils.parse_wheel_filename(leaf)
+        _, (metadata, _) = wheel_metadata(path)
+        Assert(name == packaging.utils.canonicalize_name(metadata['name']) == package
+                and str(version) == metadata['version'],
+                f'Expected a {package} wheel, got {leaf}')
+        Assert(all(t.interpreter == 'py3' and t.abi == 'none'
+                and (t.platform == 'any') == (package == 'muocr') for t in tags),
+                f'Unexpected {package} wheel tags: {leaf}')
+        output = os.path.join(state.wheelhouse, leaf)
+        os.replace(path, output)
+        digest = _wheel_hash(output)
+        state.results['packages'][package]['wheels'] = {leaf: digest}
+        pipcl.log(f'{leaf} SHA256={digest}')
+        return output
+
+
+def _inference_versions(state):
+    """Only wheels selected by this run, including when testing a subset."""
+    selected = {}
+    for name in INFERENCE_PACKAGES:
+        wheels = state.results['packages'].get(name, {}).get('wheels')
+        if wheels:
+            leaf, = wheels
+            selected[name] = packaging.utils.parse_wheel_filename(leaf)[1]
+    return selected
+
+
+def _check_inference_versions(state):
+    """Fail before pip can silently substitute a different release from an index."""
+    selected = _inference_versions(state)
+    if not selected:
+        return
+    for package in ('muocr', 'pymupdf'):
+        if package not in state.packages_build:
+            continue
+        for path in glob.glob(f'{state.wheelhouse}/{package}-*.whl'):
+            _, (metadata, _) = wheel_metadata(path)
+            for spec in metadata.get('requires_dist', ()):
+                req = packaging.requirements.Requirement(spec)
+                name = packaging.utils.canonicalize_name(req.name)
+                if name in selected and (not req.marker or req.marker.evaluate()):
+                    Assert(selected[name] in req.specifier,
+                            f'{package} requires {req}, got {name}=={selected[name]}')
+
+
+def _install_inference(state, wheels):
+    # Resolve a full build in one pip invocation. A marker installed alone
+    # can otherwise reuse a same-version PyMuPDF with stale dependency pins.
+    selected = [p for p in INFERENCE_PACKAGES if p in wheels]
+    if selected:
+        if 'pymupdf' in wheels:
+            selected.extend(p for p in ('pymupdf', 'pymupdf_layout', 'pymupdf4llm') if p in wheels)
+        pipcl.run([sys.executable, '-m', 'pip', 'install', '--force-reinstall',
+                '--find-links', state.wheelhouse, *(wheels[p] for p in selected)], env_extra=state.env_extra)
+    return selected
+
+
+def _record_inference(state):
+    """Keep the full-wheel and dependency digests together for the Layout verifier."""
+    if not {'pymupdf', *INFERENCE_PACKAGES}.issubset(state.packages_build):
+        return
+    results = state.results['packages']
+    runtime = results['muinfer']
+    paths = Path(state.wheelhouse).glob('pymupdf-*.whl')
+    results['pymupdf']['muinfer'] = dict(
+            revision=runtime.get('git', {}).get('sha'),
+            sha256=next(iter(runtime['wheels'].values())),
+            dependencies={**runtime['wheels'], **results['muocr']['wheels']},
+            wheels={p.name: _wheel_hash(p) for p in paths},
+            )
+
+
 def do_build_single(state, package):
     '''
     Build <package> and return path of wheel.
@@ -2391,6 +2597,8 @@ def do_build_single(state, package):
         return ret_wheel
     if package == 'aptest':
         return ret_wheel
+    if package in INFERENCE_PACKAGES:
+        return _inference_wheel(state, package)
     pip_wheel_no_clean = ' --no-clean' if state.build_pip_no_clean else ''
 
     new_files = pipcl.NewFiles(f'{state.wheelhouse}/{package}-*.whl')
@@ -2461,10 +2669,15 @@ def do_build_single(state, package):
             path = paths[0]
             version = os.path.basename(path).split('-')[1]
             requires_dist = [f'pymupdf=={version}']
+            extras = {}
             if package == 'pymupdf_layout':
                 requires_dist.append(f'pymupdf4llm=={version}')
             if package == 'pymupdf4llm':
                 requires_dist.append(f'pymupdf_layout=={version}')
+                _, (metadata, _) = wheel_metadata(path)
+                if 'ort' in metadata.get('provides_extra', ()):
+                    extras['provides_extra'] = ['ort']
+                    requires_dist.append(f'pymupdf[ort]=={version}; extra == "ort"')
             ret_wheel = create_wheel(
                     state,
                     package,
@@ -2473,6 +2686,7 @@ def do_build_single(state, package):
                     description=f'{directory}/README.md',
                     requires_dist=requires_dist,
                     requires_python=f'>=3.{python_versions_minor[0]}',
+                    **extras,
                     )
         elif pipcl_package := package_info.get('pipcl_package'):
             pipcl.log(f'{pipcl_package=}')
@@ -2614,25 +2828,27 @@ def create_sdist_fail(state, build_error_text, name, version, *args, **kwargs):
     return f'{state.wheelhouse}/{leaf}'
     
 
-def check_identical_versions(state):
+def check_identical_versions(state, *, additional=()):
     '''
     Check versions of all wheels/sdists in wheelhouse.
     '''
     if not state.check_identical_versions:
         return
-    wheel_paths = list()
-    versions = set()
+    versions = {}
     wheel_paths = (
             glob.glob(f'{state.wheelhouse}/*.whl')
             + glob.glob(f'{state.wheelhouse}/*.tar.gz')
+            + list(additional)
             )
     pipcl.log(f'{wheel_paths=}')
     for path in wheel_paths:
         leaf_elements = os.path.basename(path).split('-')
         assert len(leaf_elements) >= 2, f'{wheel_paths=}\n{path=}\n{leaf_elements=}'
-        v = leaf_elements[1]
-        versions.add(v)
-    if len(versions) != 1:
+        v = leaf_elements[1].removesuffix('.tar.gz')
+        name = leaf_elements[0]
+        group = name if name in INFERENCE_PACKAGES else 'product'
+        versions.setdefault(group, set()).add(v)
+    if not versions or any(len(group) != 1 for group in versions.values()):
         text = '--check-identical-versions was specified but packages have differing versions:\n'
         for p in sorted(wheel_paths):
             text += f'    {p}\n'
@@ -2658,6 +2874,7 @@ def do_build(state):
         wheel = do_build_single(state, package)
         package_to_wheel[package] = wheel
         simple_repository.make(state.wheelhouse)
+    _resolve_inference(state, package_to_wheel)
     
     # We use `pip --extra-index-url {pip_index_url}` so that pip
     # finds prerequisite wheels in state.wheelhouse.
@@ -2668,7 +2885,12 @@ def do_build(state):
     # 13] Permission denied:...`.
     pip_index_url = pip_index_url.replace('\\', '/')
     
+    _check_inference_versions(state)
+    installed = _install_inference(state, package_to_wheel)
     for package in reversed(state.packages_build):
+        # Pseudo packages such as -m supply sources but have no wheel.
+        if package in installed or package_to_wheel[package] is None:
+            continue
         # Always uninstall first, to ensure we always install the package from
         # the specified location.
         #
@@ -2801,7 +3023,7 @@ def do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, *, do_test=1):
             else:
                 pip_index_url = f'file://{os.path.abspath(state.wheelhouse)}/simple'
                 pip_index_url = pip_index_url.replace('\\', '/')
-                if not _onnxruntime_available():
+                if 'onnxruntime' in _runtime_requirements(state) and not _onnxruntime_available():
                     e = pipcl.run(
                             f'pip install --extra-index-url {pip_index_url} {wheel_path}',
                             check=0,
@@ -2854,6 +3076,9 @@ def do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, *, do_test=1):
                 if state.pytest_timeout:
                     CIBW_TEST_COMMAND += f' && pip install --upgrade pytest-timeout'
                 CIBW_TEST_COMMAND += f' && pip list'
+                if package == 'pymupdf' and (check := _inference_version_check(state)):
+                    # This isolated venv has its own resolver and may see newer wheels on PyPI.
+                    CIBW_TEST_COMMAND += f' && python -I -c "{check}"'
                 
                 for d in dirs2:
                     CIBW_TEST_COMMAND += f' ; ' if state.cibw_ignore_test_failures else ' && '
@@ -2940,6 +3165,7 @@ def do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, *, do_test=1):
 
         if (1
                 and package == 'pymupdf_layout'
+                and 'onnxruntime' in _runtime_requirements(state)
                 and platform.system() == 'Darwin'
                 and platform.machine() == 'x86_64'
                 ):
@@ -2982,7 +3208,6 @@ def do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, *, do_test=1):
 
     pipcl.log(f'Build/test succeeded for {package=}.')
 
-    pipcl.run(f'ls -ld {state.wheelhouse}/*')
     simple_repository.make(state.wheelhouse)
 
     if 1:
@@ -3046,6 +3271,35 @@ def _onnxruntime_available():
 
 
 def do_cibw(state):
+    # Release actions upload every top-level wheel, including after a
+    # failed build. Keep dependencies and partial builds out of that directory.
+    if not (state.wheelhouse_release and 'pymupdf' in state.packages_build):
+        _do_cibw(state)
+        return
+    output = Path(state.wheelhouse)
+    previous = state.wheelhouse
+    existing = [p for p in output.iterdir() if p.name.endswith(('.whl', '.tar.gz'))]
+    for path in existing:
+        Assert(path.name.lower().split('-', 1)[0] not in INFERENCE_PACKAGES,
+                f'Use a separate directory for release dependencies: {path}')
+    with tempfile.TemporaryDirectory(dir=output) as work:
+        try:
+            state.wheelhouse = work
+            state.env_extra['APTEST_WHEELHOUSE'] = os.path.abspath(work)
+            _do_cibw(state)
+            if existing:
+                check_identical_versions(state, additional=map(str, existing))
+        finally:
+            state.wheelhouse = previous
+            state.env_extra['APTEST_WHEELHOUSE'] = os.path.abspath(previous)
+        for path in Path(work).iterdir():
+            if path.suffix == '.xml' or (
+                    path.suffix == '.whl' and path.name.split('-', 1)[0] not in INFERENCE_PACKAGES):
+                os.replace(path, output / path.name)
+    simple_repository.make(state.wheelhouse)
+
+
+def _do_cibw(state):
     '''
     Build wheels for each package with cibuildwheel, adding to wheelhouse,
     and using simple_repository.make() to update a local pypi-style tree.
@@ -3062,6 +3316,16 @@ def do_cibw(state):
         pipcl.run(f'pip install --upgrade pytest-timeout')
 
     set_pseudo_package_env(state)
+
+    # Build these once per host, before applying PyMuPDF's Python matrix
+    # and disabling wheel repair. MuOCR is pure Python, MuInfer uses ctypes.
+    dependencies = {}
+    for package in INFERENCE_PACKAGES:
+        if package in state.packages_build:
+            Assert(not state.cibw_pyodide, 'MuInfer and MuOCR require a native target.')
+            dependencies[package] = _inference_wheel(state, package, cibw=True)
+    if dependencies:
+        simple_repository.make(state.wheelhouse)
     
     # Some general flags.
     if 'CIBW_BUILD_VERBOSITY' not in state.env_extra:
@@ -3156,9 +3420,6 @@ def do_cibw(state):
         state.env_extra['CIBW_PYODIDE_VERSION'] = state.cibw_pyodide_version
         state.env_extra['CIBW_ENABLE'] = 'pyodide-prerelease'
     
-    if 'pymupdf' in state.packages_test:
-        CIBW_BUILD = _onnxruntime_CIBW_BUILD(CIBW_BUILD)
-    
     # 2026-09-16:
     #
     # We need to run cibuildwheel on each of the packages twice, so that
@@ -3181,12 +3442,28 @@ def do_cibw(state):
     #
     
     for package in state.packages_build:
-        do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, do_test=0)
+        if package not in INFERENCE_PACKAGES:
+            do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, do_test=0)
     
+    # The first pass only builds wheels. Apply legacy ORT restrictions to
+    # the test pass only when the wheel actually requires it by default.
+    requirements = _resolve_inference(state, dependencies, cibw=True)
+    if 'pymupdf' in state.packages_test and 'onnxruntime' in requirements:
+        CIBW_BUILD = _onnxruntime_CIBW_BUILD(CIBW_BUILD)
+    _check_inference_versions(state)
     check_identical_versions(state)
+    if dependencies and ('pymupdf' in state.packages_test or set(dependencies).intersection(state.packages_test)):
+        _install_inference(state, dependencies)
+        pipcl.run([sys.executable, '-I', '-c', _inference_version_check(state)], env_extra=state.env_extra)
+        _test_product_dependencies(state)
 
+    failed = []
     for package in state.packages_test:
-        do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, do_test=1)
+        if package in INFERENCE_PACKAGES:
+            do_test_single(state, package, failed)
+        else:
+            do_cibw_single(state, package, CIBW_BUILD, cibw_pyodide_args, do_test=1)
+    Assert(not failed, f'Tests failed for {failed}')
     
     pipcl.log(f'Build/test succeeded for packages {state.packages_build}.')
 
@@ -3620,6 +3897,44 @@ def do_test_gnn(state):
         pipcl.fs_symlink(state.test_gnn_out, out_json)
 
 
+def _inference_version_check(state):
+    """Check that the test interpreter actually installed the requested releases."""
+    checks = [
+            f"assert version('{name}') == '{v}', ('{name}', version('{name}'), '{v}')"
+            for name, v in _inference_versions(state).items()]
+    return 'from importlib.metadata import version; ' + '; '.join(checks) if checks else ''
+
+
+def _test_product_dependencies(state):
+    """Exercise automatically selected wheels when the full package is tested."""
+    if 'pymupdf' in state.packages_test:
+        for package in _inference_versions(state):
+            if package not in state.packages_test:
+                _test_inference(state, package)
+
+
+def _test_inference(state, package):
+    """Exercise installed wheels even if no checkout was provided for tests."""
+    if package == 'muinfer':
+        # library() binds and checks the ABI supported by this wheel's Python loader.
+        code = 'import muinfer; print(muinfer.library().mr_abi_version())'
+    else:
+        code = ('import muocr; assert not muocr.Reader(threads=1).lines('
+                'bytes([255]) * 64 * 64 * 3, 64, 64, format="RGB")')
+    abis = {}
+    for mode in ('auto', 'portable'):
+        env = dict(state.env_extra, PYMUPDF_LAYOUT_CPU=mode, MUINFER_LIBRARY='', MUOCR_PACK_DIR='')
+        output = pipcl.run([sys.executable, '-I', '-c', code], env_extra=env, capture=True)
+        if package == 'muinfer':
+            value = output.strip().splitlines()[-1] if output.strip() else ''
+            Assert(value.isdecimal() and int(value) > 0, f'Invalid MuInfer ABI for {mode}: {value!r}')
+            abis[mode] = int(value)
+    if abis:
+        state.results['packages'][package]['abi'] = abis
+        Assert(abis['auto'] == abis['portable'], f'Inconsistent MuInfer ABI across CPU modes: {abis}')
+        pipcl.log(f'MuInfer ABI by CPU mode: {abis}')
+
+
 def do_test_single(state, package, failed_packages):
     '''
     Run tests. If state.pytest_junit_xml is true, we return a dict containing
@@ -3634,6 +3949,8 @@ def do_test_single(state, package, failed_packages):
         return
     if package.startswith(f'smartoffice'):
         return
+    if package in INFERENCE_PACKAGES:
+        _test_inference(state, package)
     directory = _get_local(package, state, test=1)
     if not directory:
         return
@@ -3673,7 +3990,8 @@ def do_test_single(state, package, failed_packages):
             if state.pytest_junit_xml:
                 path_junit_xml = f'{os.path.abspath(state.wheelhouse)}/{package}-pytest-junit.xml'
 
-            command = f'pytest'
+            # Include the checkout for tests of the in-tree PEP 517 backends.
+            command = 'python -m pytest' if package in INFERENCE_PACKAGES else 'pytest'
             if state.pytest_timeout:
                 command += f' --timeout {state.pytest_timeout}'
             if state.pytest_timeout_method:
@@ -3814,6 +4132,10 @@ def do_test(state):
         pipcl.run(command)
     
     pipcl.log(f'pip list')
+
+    if check := _inference_version_check(state):
+        pipcl.run([sys.executable, '-I', '-c', check], env_extra=state.env_extra)
+        _test_product_dependencies(state)
 
     for package in state.packages_test:
         with pipcl.LogPrefix(f'{package}: '):
@@ -4193,6 +4515,7 @@ def main(state, argv):
         if os.path.exists(path_aptest_preserve):
             pipcl.log(f'Not removing {state.wheelhouse=} because file exists: {path_aptest_preserve!r}')
         else:
+            _check_inference_inputs(state)
             pipcl.log(f'Removing {state.wheelhouse=}.')
             pipcl.fs_remove(state.wheelhouse)
     os.makedirs(state.wheelhouse, exist_ok=1)
@@ -4317,9 +4640,11 @@ def main(state, argv):
 
                 elif command == 'build':
                     do_build(state)
+                    _record_inference(state)
 
                 elif command == 'cibw':
                     do_cibw(state)
+                    _record_inference(state)
                 
                 elif command == 'docs':
                     docs_make()
@@ -4401,6 +4726,8 @@ def main(state, argv):
 
                 elif command == 'sdist':
                     for package in state.packages_build:
+                        if package in INFERENCE_PACKAGES:
+                            continue
                         directory = _get_local(package, state)
                         build_sdist(state, package, directory)
                 
@@ -4427,7 +4754,8 @@ def main(state, argv):
                         # 2026-06-17: pypi.org now supports pyodide.
                         #if 'pyodide' in leaf:
                         #    pipcl.log(f'Ignoring pyodide wheel: {path}')
-                        if name in packages:
+                        if name in packages and not (name in INFERENCE_PACKAGES and
+                                ('pymupdf' in packages or state.wheelhouse_release)):
                             paths.append(path)
                         else:
                             pipcl.log(f'Ignoring wheel/sdist: {path}')

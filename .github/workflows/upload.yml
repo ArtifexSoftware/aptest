@@ -90,6 +90,9 @@ jobs:
         echo inputs.doit=${{inputs.pypi_prefix}}
         aptest/aptest.py --check-glob-num 'dist/*.whl' '${{inputs.expect_num_whl}}'
         aptest/aptest.py --check-glob-num 'dist/*.tar.gz' '${{inputs.expect_num_tgz}}'
+        if compgen -G 'dist/pymupdf-*.whl' > /dev/null || compgen -G 'dist/pymupdf_lite-*.whl' > /dev/null; then
+          aptest/aptest.py --check-glob-num 'dist/muinfer-*' 0 --check-glob-num 'dist/muocr-*' 0
+        fi
 
     - name: pypi-publish
       if:
