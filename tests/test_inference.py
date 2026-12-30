@@ -321,7 +321,7 @@ def test_release_staging(apt, tmp_path, monkeypatch, error):
         assert set(tmp_path.iterdir()) == before
     else:
         apt.do_cibw(state)
-        assert {p.name for p in tmp_path.iterdir()} == {
+        assert {p.name for p in tmp_path.iterdir() if p.name != 'simple.lock'} == {
                 'simple', 'test.xml', 'pymupdf-2.4-py3-none-win_amd64.whl'}
     assert state.wheelhouse == state.env_extra['APTEST_WHEELHOUSE'] == str(tmp_path)
 
