@@ -3864,6 +3864,8 @@ completion
 Changelog
 ---------
 
+**2026-12-30**
+
 * Updates to release procedure.
 * `--python`_ - fixed with remote invocation.
 * `--results-push`_ - new option.
