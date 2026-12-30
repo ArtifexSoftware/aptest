@@ -327,6 +327,23 @@ g_package_info = {
                 'order': -1,
                 'pure': True,
             },
+        'muinfer':
+            {
+                'git_remote': 'https://github.com/ArtifexSoftware/MuInfer.git',
+                'git_branch': 'main',
+                'aliases': [],
+                'submodules': False,
+                'order': -1,
+            },
+        'muocr':
+            {
+                'git_remote': 'https://github.com/ArtifexSoftware/MuOCR.git',
+                'git_branch': 'main',
+                'aliases': [],
+                'submodules': False,
+                'order': 0,
+                'pure': True,
+            },
         'mupdf':
             {
                 'git_remote': 'https://github.com/ArtifexSoftware/mupdf.git',
@@ -2332,6 +2349,11 @@ def _modify_build_env(state, package, cibw=False):
                 ,
                 'Package pymupdf requires all of (pymupdf_layout, pymupdf4llm, muinfer, muocr).',
                 )
+        # Older full builds (e.g. PyMuPDF 2.3) use neither package.
+        Assert(
+                ('muinfer' in state.packages_build) == ('muocr' in state.packages_build),
+                'Package pymupdf requires both muinfer and muocr or neither.',
+                )
         state.env_extra['PYMUPDF_SETUP_PATH_LAYOUT'] = abspath(state, _get_local('pymupdf_layout', state), cibw=cibw)
         state.env_extra['PYMUPDF_SETUP_PATH_4LLM'] = abspath(state, _get_local('pymupdf4llm', state), cibw=cibw)
 
@@ -2467,10 +2489,15 @@ def do_build_single(state, package):
             path = paths[0]
             version = os.path.basename(path).split('-')[1]
             requires_dist = [f'pymupdf=={version}']
+            provides_extra = None
             if package == 'pymupdf_layout':
                 requires_dist.append(f'pymupdf4llm=={version}')
             if package == 'pymupdf4llm':
                 requires_dist.append(f'pymupdf_layout=={version}')
+                _, (metadata, _) = wheel_metadata(path)
+                if 'ort' in metadata.get('provides_extra', ()):
+                    provides_extra = 'ort'
+                    requires_dist.append(f'pymupdf[ort]=={version}; extra == "ort"')
             ret_wheel = create_wheel(
                     state,
                     package,
@@ -2479,6 +2506,7 @@ def do_build_single(state, package):
                     description=f'{directory}/README.md',
                     requires_dist=requires_dist,
                     requires_python=f'>=3.{python_versions_minor[0]}',
+                    provides_extra=provides_extra,
                     )
         elif pipcl_package := package_info.get('pipcl_package'):
             pipcl.log(f'{pipcl_package=}')
