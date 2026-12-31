@@ -437,24 +437,6 @@ getting packages from different locations:
 
     ``aptest/aptest.py -p pip: --layout git: --4llm git: --office PyMuPDFPro cibw``
 
-MuInfer and MuOCR
-^^^^^^^^^^^^^^^^^
-
-To build full PyMuPDF with ViGraph before the inference wheels are
-published, supply both checkouts. Building MuInfer requires Rust and Cargo.
-
-    ``python aptest/aptest.py -p PyMuPDF --layout pymupdf_layout --4llm pymupdf4llm --muinfer MuInfer --muocr MuOCR build test``
-
-Each location also accepts ``git:`` or ``pip:<path-to-wheel>``. Keep input
-wheels outside the output wheelhouse. Use a second location for tests
-when supplying a wheel, e.g. ``--muocr pip:<path-to-wheel> --muocr MuOCR``.
-To test the two checkouts independently of PyMuPDF, run
-``python aptest/aptest.py --muinfer MuInfer --muocr MuOCR build test``.
-
-Omit both options for PyMuPDF 2.3 and Lite. With neither option specified,
-pip resolves the dependencies declared by the selected PyMuPDF wheel.
-
-
 Test current release
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -1927,8 +1909,6 @@ Options
         
             aptest
             langchain_pymupdf_layout
-            muinfer
-            muocr
             mupdf
             parse_bench
             pdf2docx
@@ -2016,7 +1996,6 @@ Options
     Various aliases are provided:
     
     * `--langchain-pymupdf-layout`_ and alias `--langchain`_.
-    * `--muinfer`_ and `--muocr`_.
     * `--mupdf`_ and alias `-m`_.
     * `--parse_bench`_ and alias `--pb`_.
     * `--pdf2docx`_.
@@ -2791,20 +2770,6 @@ Options
     
     * `-i`_.
     * `--pymupdf_layout`_.
-
-
-.. _--muinfer:
-
---muinfer <location>
-....................
-    Alias for ``-i muinfer <location>``. See `MuInfer and MuOCR`_.
-
-
-.. _--muocr:
-
---muocr <location>
-..................
-    Alias for ``-i muocr <location>``. See `MuInfer and MuOCR`_.
 
 
 .. _--mupdf:

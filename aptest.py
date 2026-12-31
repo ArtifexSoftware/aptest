@@ -12,7 +12,6 @@ import importlib.metadata
 import json
 import multiprocessing
 import os
-from pathlib import Path
 import platform
 import re
 import shlex
@@ -23,8 +22,6 @@ import sysconfig
 import tarfile
 import textwrap
 import time
-from urllib.parse import urlsplit
-from urllib.request import url2pathname
 import zipfile
 
 
@@ -2350,6 +2347,11 @@ def _modify_build_env(state, package, cibw=False):
                 ,
                 'Package pymupdf requires pymupdf_layout and pymupdf4llm.',
                 )
+        # Older full builds (e.g. PyMuPDF 2.3) use neither package.
+        Assert(
+                ('muinfer' in state.packages_build) == ('muocr' in state.packages_build),
+                'Package pymupdf requires both muinfer and muocr or neither.',
+                )
         state.env_extra['PYMUPDF_SETUP_PATH_LAYOUT'] = abspath(state, _get_local('pymupdf_layout', state), cibw=cibw)
         state.env_extra['PYMUPDF_SETUP_PATH_4LLM'] = abspath(state, _get_local('pymupdf4llm', state), cibw=cibw)
 
@@ -2357,8 +2359,10 @@ def _modify_build_env(state, package, cibw=False):
         Assert(1
                 and 'pymupdf4llm' in state.packages_build
                 and 'pymupdf_layout' not in state.packages_build
+                and 'muinfer' not in state.packages_build
+                and 'muocr' not in state.packages_build
                 ,
-                'Package pymupdf_mid requires pymupdf4llm and not pymupdf_layout.',
+                'Package pymupdf_mid requires pymupdf4llm and none of (pymupdf_layout, muinfer, muocr).',
                 )
         state.env_extra.pop('PYMUPDF_SETUP_PATH_LAYOUT', None)
         state.env_extra['PYMUPDF_SETUP_PATH_4LLM'] = abspath(state, _get_local('pymupdf4llm', state), cibw=cibw)
@@ -2367,8 +2371,10 @@ def _modify_build_env(state, package, cibw=False):
         Assert(1
                 and 'pymupdf4llm' not in state.packages_build
                 and 'pymupdf_layout' not in state.packages_build
+                and 'muinfer' not in state.packages_build
+                and 'muocr' not in state.packages_build
                 ,
-                'Package pymupdf_lite requires not pymupdf_layout and not pymupdf4llm.',
+                'Package pymupdf_lite requires none of (pymupdf_layout, pymupdf4llm, muinfer, muocr).',
                 )
         state.env_extra.pop('PYMUPDF_SETUP_PATH_LAYOUT', None)
         state.env_extra.pop('PYMUPDF_SETUP_PATH_4LLM', None)
@@ -2481,14 +2487,14 @@ def do_build_single(state, package):
             path = paths[0]
             version = os.path.basename(path).split('-')[1]
             requires_dist = [f'pymupdf=={version}']
-            extras = {}
+            provides_extra = None
             if package == 'pymupdf_layout':
                 requires_dist.append(f'pymupdf4llm=={version}')
             if package == 'pymupdf4llm':
                 requires_dist.append(f'pymupdf_layout=={version}')
                 _, (metadata, _) = wheel_metadata(path)
                 if 'ort' in metadata.get('provides_extra', ()):
-                    extras['provides_extra'] = ['ort']
+                    provides_extra = 'ort'
                     requires_dist.append(f'pymupdf[ort]=={version}; extra == "ort"')
             ret_wheel = create_wheel(
                     state,
@@ -2498,7 +2504,7 @@ def do_build_single(state, package):
                     description=f'{directory}/README.md',
                     requires_dist=requires_dist,
                     requires_python=f'>=3.{python_versions_minor[0]}',
-                    **extras,
+                    provides_extra=provides_extra,
                     )
         elif pipcl_package := package_info.get('pipcl_package'):
             pipcl.log(f'{pipcl_package=}')
@@ -2665,32 +2671,6 @@ def check_identical_versions(state):
         Assert(0, text)
     
 
-INFERENCE_PACKAGES = ('muinfer', 'muocr')
-
-
-def _check_inference_inputs(state):
-    selected = set(INFERENCE_PACKAGES).intersection(state.packages_build)
-    if not selected:
-        return
-    Assert(not {'pymupdf_lite', 'pymupdf_mid'}.intersection(state.packages_build),
-            'MuInfer and MuOCR require the full PyMuPDF build or a standalone build.')
-    # Older full builds use ONNX Runtime and take neither option.
-    if 'pymupdf' in state.packages_build:
-        Assert(len(selected) == 2, 'Specify --muinfer and --muocr together for PyMuPDF.')
-
-    # The wheelhouse can be cleaned before pip gets to read its inputs.
-    output = Path(state.wheelhouse).resolve()
-    for name in selected:
-        location, _ = state.packages[name]
-        if location and location.startswith('pip:'):
-            spec = location[4:]
-            if spec.startswith('file:'):
-                spec = url2pathname(urlsplit(spec).path)
-            if '://' not in spec and spec.lower().endswith('.whl'):
-                Assert(output not in Path(spec).resolve().parents,
-                        f'Keep {name} input outside the output wheelhouse: {spec}')
-
-
 def do_build(state):
     
     set_pseudo_package_env(state)
@@ -2720,19 +2700,7 @@ def do_build(state):
     # 13] Permission denied:...`.
     pip_index_url = pip_index_url.replace('\\', '/')
     
-    # Rebuilding the same PyMuPDF version can change its dependency pins.
-    # Resolve these wheels together so pip cannot reuse the old metadata.
-    installed = set()
-    if all(name in package_to_wheel for name in INFERENCE_PACKAGES):
-        group = (*INFERENCE_PACKAGES, 'pymupdf', 'pymupdf_layout', 'pymupdf4llm')
-        wheels = [package_to_wheel[name] for name in group if name in package_to_wheel]
-        pipcl.run([sys.executable, '-m', 'pip', 'install', '--force-reinstall',
-                '--extra-index-url', pip_index_url, *wheels], env_extra=state.env_extra)
-        installed.update(group)
-
     for package in reversed(state.packages_build):
-        if package in installed or package_to_wheel[package] is None:
-            continue
         # Always uninstall first, to ensure we always install the package from
         # the specified location.
         #
@@ -3737,7 +3705,7 @@ def do_test_single(state, package, failed_packages):
             if state.pytest_junit_xml:
                 path_junit_xml = f'{os.path.abspath(state.wheelhouse)}/{package}-pytest-junit.xml'
 
-            command = 'python -m pytest' if package in INFERENCE_PACKAGES else 'pytest'
+            command = f'pytest'
             if state.pytest_timeout:
                 command += f' --timeout {state.pytest_timeout}'
             if state.pytest_timeout_method:
@@ -4090,7 +4058,6 @@ def main(state, argv):
             n_pymupdf_packages in (0, 1),
             f'Only one of `pymupdf`, `pymupdf_mid` and `pymupdf_lite` may be specified: {state.packages_build=}',
             )
-    _check_inference_inputs(state)
     
     # Update convenience link to venv.
     venv_prefix = f'venv-aptest'
