@@ -2327,8 +2327,10 @@ def _modify_build_env(state, package, cibw=False):
         Assert(1
                 and 'pymupdf_layout' in state.packages_build
                 and 'pymupdf4llm' in state.packages_build
+                and 'muinfer' in state.packages_build
+                and 'muocr' in state.packages_build
                 ,
-                'Package pymupdf requires pymupdf_layout and pymupdf4llm.',
+                'Package pymupdf requires all of (pymupdf_layout, pymupdf4llm, muinfer, muocr).',
                 )
         state.env_extra['PYMUPDF_SETUP_PATH_LAYOUT'] = abspath(state, _get_local('pymupdf_layout', state), cibw=cibw)
         state.env_extra['PYMUPDF_SETUP_PATH_4LLM'] = abspath(state, _get_local('pymupdf4llm', state), cibw=cibw)
@@ -2337,8 +2339,10 @@ def _modify_build_env(state, package, cibw=False):
         Assert(1
                 and 'pymupdf4llm' in state.packages_build
                 and 'pymupdf_layout' not in state.packages_build
+                and 'muinfer' not in state.packages_build
+                and 'muocr' not in state.packages_build
                 ,
-                'Package pymupdf_mid requires pymupdf4llm and not pymupdf_layout.',
+                'Package pymupdf_mid requires pymupdf4llm and none of (pymupdf_layout, muinfer, muocr).',
                 )
         state.env_extra.pop('PYMUPDF_SETUP_PATH_LAYOUT', None)
         state.env_extra['PYMUPDF_SETUP_PATH_4LLM'] = abspath(state, _get_local('pymupdf4llm', state), cibw=cibw)
@@ -2347,8 +2351,10 @@ def _modify_build_env(state, package, cibw=False):
         Assert(1
                 and 'pymupdf4llm' not in state.packages_build
                 and 'pymupdf_layout' not in state.packages_build
+                and 'muinfer' not in state.packages_build
+                and 'muocr' not in state.packages_build
                 ,
-                'Package pymupdf_lite requires not pymupdf_layout and not pymupdf4llm.',
+                'Package pymupdf_lite requires none of (pymupdf_layout, pymupdf4llm, muinfer, muocr).',
                 )
         state.env_extra.pop('PYMUPDF_SETUP_PATH_LAYOUT', None)
         state.env_extra.pop('PYMUPDF_SETUP_PATH_4LLM', None)
@@ -4096,8 +4102,32 @@ def main(state, argv):
             return
     
     # Rerun with different python if `--python` is specified.
-    if not state.remote and state.python:
+    if not state.remote and state.python:   # pylint: disable=too-many-nested-blocks
+    
         python = state.python.as_text()
+        
+        if pipcl.windows():
+            # Seems to be sometimes necessary to append .exe to python
+            # executable on Windows. We do this if <python> is not in PATH but
+            # <python>.exe is in PATH.
+            python_exe = f'{python}.exe'
+            leafs = set()
+            PATH = os.environ.get('PATH', '')
+            pipcl.log(f'Looking for {python=} and {python_exe=} in {PATH=}.')
+            for p in PATH.split(os.pathsep):
+                if p and os.path.isdir(p):
+                    for leaf in os.listdir(p):
+                        if leaf in (python, python_exe):
+                            leafs.add(leaf)
+            pipcl.log(f'{python=} {leafs=}')
+            if python in leafs:
+                pass
+            elif python_exe in leafs:
+                pipcl.log(f'Changing {python=} to {python_exe=}.')
+                python = python_exe
+            else:
+                pipcl.log(f'Cannot find {python=} or {python_exe=} in PATH, will probably fail to rerun with {python=}.')
+        
         python_version = pipcl.run(
                 f'{python} -c "import platform;'
                     f' print(platform.python_version())"',
@@ -4118,7 +4148,7 @@ def main(state, argv):
                     )
             
             e = pipcl.run(
-                    f'{python} {shlex.join(args.argv)}',
+                    [python] + args.argv,
                     check=0,
                     env_extra=dict(APTEST_NESTED='1'),
                     )
