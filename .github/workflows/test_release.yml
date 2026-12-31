@@ -39,7 +39,6 @@ jobs:
       - name: test_release
         env:
           APTEST_args: ${{inputs.args}}
-          APTEST_INFERENCE_SOURCE: ${{ vars.APTEST_INFERENCE_SOURCE || 'git' }}
           ARTIFEX_SOFTWARE_SSH_KEY: ${{secrets.ARTIFEX_SOFTWARE_SSH_KEY}}
           PYMUPDFPRO_SETUP_SOT_KEY: ${{secrets.PYMUPDFPRO_SETUP_SOT_KEY}}
         run:

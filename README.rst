@@ -440,75 +440,20 @@ getting packages from different locations:
 MuInfer and MuOCR
 ^^^^^^^^^^^^^^^^^
 
-``build`` and ``cibw`` read the default dependencies of the PyMuPDF wheel.
-For a ViGraph full build, Aptest downloads the exact MuInfer and MuOCR
-versions from the configured pip index. A missing binary wheel fails
-the build. PyMuPDF 2.3 retains its ONNX Runtime requirement. Lite builds
-do not request inference packages. An optional ONNX Runtime extra does
-not restrict the default test matrix.
+To build full PyMuPDF with ViGraph before the inference wheels are
+published, supply both checkouts. Building MuInfer requires Rust and Cargo.
 
-Before publication, set ``APTEST_INFERENCE_SOURCE=git`` to build missing
-dependencies from their default branches. The Aptest test workflows
-default to this setting. Once both pinned releases are available for
-all target platforms, set the Actions repository variable
-``APTEST_INFERENCE_SOURCE`` to ``pypi``. Local runs default to ``pypi``.
-An explicit ``--muinfer`` or ``--muocr`` overrides the setting for that
-package. A version mismatch fails validation in either mode.
+    ``python aptest/aptest.py -p PyMuPDF --layout pymupdf_layout --4llm pymupdf4llm --muinfer MuInfer --muocr MuOCR build test``
 
-The following examples run from the directory containing ``aptest.py``.
+Each location also accepts ``git:`` or ``pip:<path-to-wheel>``. Keep input
+wheels outside the output wheelhouse. Use a second location for tests
+when supplying a wheel, e.g. ``--muocr pip:<path-to-wheel> --muocr MuOCR``.
+To test the two checkouts independently of PyMuPDF, run
+``python aptest/aptest.py --muinfer MuInfer --muocr MuOCR build test``.
 
-Build the two packages from existing checkouts and run their tests::
+Omit both options for PyMuPDF 2.3 and Lite. With neither option specified,
+pip resolves the dependencies declared by the selected PyMuPDF wheel.
 
-    python aptest.py --muinfer ../MuInfer --muocr ../MuOCR build test
-
-Use ``git:`` to fetch the default branches, or ``"git:-s <40-char-sha>"``
-to pin each checkout independently. MuInfer needs Rust, Cargo and a native
-linker. For a native release wheel, ``cibw`` uses MuInfer's own
-``pyproject.toml`` build selector and installed-wheel test. Aptest builds
-the pure Python MuOCR wheel once per run.
-
-Use matching prebuilt wheels to avoid the Rust build. For example on
-Windows x64::
-
-    python aptest.py --muinfer pip:../wheels/muinfer-0.1.0-py3-none-win_amd64.whl --muocr pip:../wheels/muocr-0.3.3-py3-none-any.whl build test
-
-Keep input wheels outside the output wheelhouse, which Aptest normally
-cleans. A wheel URL or a version such as ``pip:==0.1.0`` on a configured
-index also works. These inputs require a binary distribution. The
-``test`` command checks the installed packages in automatic and portable
-CPU modes. To run a project's test suite too, give its checkout as a
-second location, e.g. ``--muocr pip:==0.3.3 --muocr ../MuOCR``.
-
-MuInfer and MuOCR can have different release schedules. Aptest checks
-the selected versions against the active ``Requires-Dist`` entries in
-MuOCR and PyMuPDF before installing them. An exact pin still requires
-that exact version. A compatible range permits independent upgrades
-within the range. For a full build, Aptest installs the selected PyMuPDF,
-upgrade markers and inference wheels together. This also handles a rebuilt
-PyMuPDF with the same version and new dependency pins. The test interpreter
-checks the installed versions against the selected wheels.
-
-MuInfer's Python loader validates its native ABI. The MuInfer test
-requires both CPU modes to report the same positive ABI number and
-records both values in ``results.json``. The MuOCR test loads the two
-model packs and processes a blank RGB image in each mode.
-
-Build the full set in one wheelhouse and run the 4LLM tests::
-
-    python aptest.py -m ../mupdf -p ../PyMuPDF --layout ../pymupdf_layout --4llm ../pymupdf4llm --muinfer ../MuInfer --muocr ../MuOCR --wheelhouse wheels-full build test -t 4llm
-
-Aptest records wheel SHA-256 digests in ``results.json``. A Git source
-also records its revision. A prebuilt wheel alone does not establish a
-Git revision. Omit both options for a Lite build.
-
-For a release, register sources with the upper-case options before the
-release selector, for example ``--MUINFER git: --MUOCR git:``. The full
-selectors ``--release-1``, ``--release-2`` and ``--release-11`` use these
-inputs. The Lite selectors ignore them. Keep the dependency wheels in
-a separate directory. Aptest stages them temporarily for installation
-and testing, then copies just the product wheels and test reports to
-the release wheelhouse. Publish MuInfer and MuOCR independently before
-publishing a PyMuPDF version that requires them.
 
 Test current release
 ^^^^^^^^^^^^^^^^^^^^
@@ -2051,8 +1996,7 @@ Options
         ``aptest.py -i pymupdf_core pip: -i pymupdf_core git: build test``
             Test current pymupdf-core release with testsuite in current PyMuPDF git.
     
-    This also works with `cibw`_ for `MuInfer and MuOCR`_ and for packages
-    using pipcl. For pipcl packages, Aptest
+    This also works with `cibw`_, but only if the package uses pipcl - Aptest
     sets ``PIPCL_PREBUILT_WHEEL_<package-name>`` which makes the package
     setup.py's ``build()`` function run ``pip`` internally to create the wheel
     instead of building it locally.
@@ -2393,9 +2337,7 @@ Options
 --check-identical-versions (bool)
 .................................
 
-    Require matching product versions in `build`_ and `cibw`_. MuInfer and
-    MuOCR are versioned independently. All wheels of each of these two
-    packages must agree on that package's version.
+    Require that all wheels have identical versions, in `build`_ and `cibw`_.
 
 
 .. _--check-glob-num:
@@ -3234,8 +3176,6 @@ Also see:
     for ``linux-x64``, ``windows-x64`` and ``macos-arm64``.
         
     Also builds sdists.
-
-    See `MuInfer and MuOCR`_ for dependency selection and release staging.
 
 
 --release-2

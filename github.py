@@ -714,9 +714,6 @@ def gh_workflow_download_multiple(
             leaf = os.path.basename(path)
             leaf_to_paths.setdefault(leaf, []).append(path)
 
-    # Older workflows can contain locally built dependency wheels. Never
-    # merge them into a PyMuPDF release, even before comparing duplicates.
-    leaf_to_paths = {leaf: leaf_to_paths[leaf] for leaf in release_files(leaf_to_paths)}
     leaf_to_paths = _check_identical_wheels(leaf_to_paths)
     
     pyodide_wheels = _create_download_union(leaf_to_paths, extra_wheels, local_dir_union)
@@ -983,14 +980,6 @@ def cpu_bits():
     return int.bit_length(sys.maxsize+1)
 
 
-def release_files(paths):
-    """Keep standalone builds intact and exclude inference packages from product uploads."""
-    names = {path: os.path.basename(path).lower().split('-', 1)[0] for path in paths}
-    if any(name in ('pymupdf', 'pymupdf_lite', 'pymupdf_layout', 'pymupdf4llm') for name in names.values()):
-        return [path for path, name in names.items() if name not in ('muinfer', 'muocr')]
-    return list(names)
-
-
 def upload_pypi(token_pypi, paths, pypi_test: bool=False):
     num_tgz = 0
     num_whl = 0
@@ -999,7 +988,7 @@ def upload_pypi(token_pypi, paths, pypi_test: bool=False):
     
     if isinstance(paths, str):
         paths = paths.split(',')
-    paths = release_files(paths)
+    
     paths.sort()
     for path in paths:
         if path.endswith('.tar.gz'):
