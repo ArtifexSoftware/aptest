@@ -78,18 +78,19 @@ jobs:
         name: pypi-wheels
         path: dist/
     
-    - name: trim
-      # pypa/gh-action-pypi-publish only accepts .whl and .tar.gz files, so
-      # remove everything else.
+    - name: Prepare and check distributions
+      # pypa/gh-action-pypi-publish only accepts .whl and .tar.gz files.
+      # Remove Aptest's own files from the downloaded copy and reject any
+      # other unexpected files, including on dry runs.
+      env:
+        EXPECT_NUM_WHL: ${{inputs.expect_num_whl}}
+        EXPECT_NUM_TGZ: ${{inputs.expect_num_tgz}}
       run: |
-        ls -l dist/
-        rm -r dist/results.json
-        rm -r dist/simple
-        ls -l dist/
-        echo inputs.doit=${{inputs.doit}}
-        echo inputs.doit=${{inputs.pypi_prefix}}
-        aptest/aptest.py --check-glob-num 'dist/*.whl' '${{inputs.expect_num_whl}}'
-        aptest/aptest.py --check-glob-num 'dist/*.tar.gz' '${{inputs.expect_num_tgz}}'
+        rm -rf dist/results.json dist/simple.lock dist/simple
+        ls -la dist/
+        aptest/aptest.py --check-upload-dir dist \
+          --check-glob-num 'dist/*.whl' "$EXPECT_NUM_WHL" \
+          --check-glob-num 'dist/*.tar.gz' "$EXPECT_NUM_TGZ"
 
     - name: pypi-publish
       if:
