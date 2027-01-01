@@ -2341,13 +2341,12 @@ def _modify_build_env(state, package, cibw=False):
             state.env_extra['PYMUPDFPRO_SETUP_SOT_KEY'] = os.environ[key_env]
     
     if package == 'pymupdf':
+        # 2027-01-01: Don't require (muinfer, muocr) yet.
         Assert(1
                 and 'pymupdf_layout' in state.packages_build
                 and 'pymupdf4llm' in state.packages_build
-                and 'muinfer' in state.packages_build
-                and 'muocr' in state.packages_build
                 ,
-                'Package pymupdf requires all of (pymupdf_layout, pymupdf4llm, muinfer, muocr).',
+                'Package pymupdf requires all of (pymupdf_layout, pymupdf4llm).',
                 )
         # Older full builds (e.g. PyMuPDF 2.3) use neither package.
         Assert(
